@@ -17,10 +17,12 @@ from shapely.geometry import box
 
 from paneles_solares.lidar.ajuste_planos import (
     CRITERIOS,
+    ajustar_plano,
     angulo_entre_planos,
     buscar_plano,
     calcular_inclinacion,
     decidir_inclinacion,
+    diagnosticar_bloques,
     evaluar_distribucion,
 )
 from paneles_solares.lidar.estimar_planos import (
@@ -297,6 +299,11 @@ class PruebasPlanos(unittest.TestCase):
         repetido = buscar_plano(puntos, umbral=0.05)
 
         self.assertAlmostEqual(calcular_inclinacion(ajuste["normal"]), 25, places=6)
+        _, normal_total = ajustar_plano(puntos)
+        self.assertGreater(abs(calcular_inclinacion(normal_total) - 25), .1)
+        diagnostico = diagnosticar_bloques(puntos, ajuste, CRITERIOS)
+        self.assertEqual(diagnostico["bloques_validos"], 4)
+        self.assertAlmostEqual(diagnostico["variacion_bloques_grados"], 0, places=5)
         self.assertEqual(ajuste["compatibles"].sum(), 100)
         self.assertTrue((ajuste["distancias_con_signo"][-4:] < -1).all())
         np.testing.assert_array_equal(ajuste["compatibles"], repetido["compatibles"])

@@ -1,648 +1,699 @@
-/* El HTML contiene datos y agregados. Cambiar filtros no modifica los originales. */
-const datos = JSON.parse(document.getElementById('datos').textContent);
-const elemento = id => document.getElementById(id);
-const numero = (valor, decimales = 0) => valor == null ? 'Sin dato' :
-    Number(valor).toLocaleString('es-ES', { maximumFractionDigits: decimales });
-const texto = valor => String(valor ?? '').replace(/[&<>"']/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const etiquetas = {
-    comprobar_edificio: 'Edificio asignado', resolver_atribucion: 'Atribución dudosa',
-    comprobar_emplazamiento_exterior: 'Sin coincidencia cartográfica',
-    conflicto_entre_edificios: 'Conflicto entre edificios', presente: 'Presencia confirmada',
-    ausente: 'Ausencia confirmada', desconocido: 'Desconocido',
-    detectado_sin_confirmar: 'Detección sin confirmar', vinculo_pendiente: 'Vínculo pendiente',
-    pendiente_revision: 'Dibujo pendiente de revisión', sin_presencia: 'Presencia no confirmada',
-    agrupacion_confirmada: 'Agrupación confirmada',
-    acotado: 'Intervalo acotado', sin_ausencia_previa: 'Sin ausencia previa',
-    presencia_por_confirmar: 'Presencia por confirmar',
-    revisar_cambio_o_contradiccion: 'Revisar cambio o contradicción',
+const salida = id => document.getElementById(id);
+const numero = new Intl.NumberFormat("es-ES", {maximumFractionDigits: 2});
+const entero = new Intl.NumberFormat("es-ES", {maximumFractionDigits: 0});
+const t = DATOS.total;
+const normalizar = s => s.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+const nombresMes = new Intl.DateTimeFormat("es-ES", {month: "long", timeZone: "UTC"});
+const nombreMes = mes => nombresMes.format(new Date(Date.UTC(2000, mes - 1, 1)));
+
+function etiqueta(tipo, texto, clase) {
+  const nodo = document.createElement(tipo);
+  nodo.textContent = texto;
+  if (clase) nodo.className = clase;
+  return nodo;
+}
+
+function fila(tabla, valores) {
+  const tr = salida(tabla).insertRow();
+  for (const valor of valores) tr.insertCell().textContent = valor;
+  return tr;
+}
+function metrica(etiqueta, valor, destino = "totales") {
+  const caja = document.createElement("div");
+  caja.className = "metrica";
+  const cifra = document.createElement("strong");
+  cifra.textContent = valor;
+  caja.append(cifra, etiqueta);
+  salida(destino).append(caja);
+}
+
+salida("campania").textContent = t.anio + " · " +
+  (t.alcance === "prueba" ? "Zona de prueba" : "Campaña regional") +
+  " · " + numero.format(t.cobertura_procesada_m2 / 1e6) + " km² procesados";
+metrica("Superficie horizontal detectada", numero.format(t.area_horizontal_m2 / 1e4) + " ha");
+metrica("Área estimada de módulos", numero.format(t.area_modulos_estimada_m2 / 1e4) + " ha");
+metrica("Potencia pico estimada", numero.format(t.potencia_kwp / 1e3) + " MWp");
+metrica("Producción climática estimada", numero.format(t.produccion_kwh / 1e6) + " GWh/año");
+const clima = DATOS.hipotesis.pv.periodo;
+const fraccion = area => numero.format(t.area_horizontal_m2 ? 100 * area / t.area_horizontal_m2 : 0) + " %";
+salida("hipotesis").textContent = entero.format(t.componentes) +
+  " componentes detectados. Inclinación LiDAR aceptada para " +
+  fraccion(t.area_lidar_m2) + " del área. Distribución de cubiertas para " +
+  fraccion(t.area_distribucion_m2) + " y referencia plana para " +
+  fraccion(t.area_referencia_plana_m2) + ". Densidad STC de " +
+  numero.format(1000 * DATOS.hipotesis.densidad_kwp_por_m2_modulo) + " Wp/m² de módulo y pérdidas del " +
+  numero.format(DATOS.hipotesis.perdidas_pct) + " %. " +
+  (clima ? "Clima PVGIS " + clima.join("–") + "." : "");
+function mensual(municipio) {
+  const serie = municipio ? DATOS.mensual_municipal[municipio.codigo] || {} : DATOS.mensual;
+  const caja = salida("meses");
+  caja.replaceChildren();
+  salida("titulo-mensual").textContent = "Climatología mensual · Huellas de " + t.anio + " · " +
+    (municipio ? municipio.municipio : "Región");
+  const maximo = Math.max(1, ...Object.values(serie));
+  for (let mes = 1; mes <= 12; mes++) {
+    const energia = serie[mes] || 0;
+    const nombre = new Intl.DateTimeFormat("es-ES", {month: "short", timeZone: "UTC"})
+      .format(new Date(Date.UTC(2000, mes - 1, 1)));
+    const fila = document.createElement("div");
+    fila.className = "fila-mes";
+    const etiqueta = document.createElement("span");
+    etiqueta.textContent = nombre;
+    const barra = document.createElement("span");
+    barra.className = "barra-mes";
+    barra.style.width = (100 * energia / maximo) + "%";
+    barra.setAttribute("aria-hidden", "true");
+    const pista = document.createElement("span");
+    pista.className = "pista";
+    pista.append(barra);
+    const cifra = document.createElement("span");
+    cifra.textContent = numero.format(energia / 1000) + " MWh";
+    fila.append(etiqueta, pista, cifra);
+    caja.append(fila);
+  }
+  dibujarPerfil(municipio);
+}
+
+function dibujarPerfil(municipio) {
+  const territorio = municipio?.municipio || "Región";
+  const perfiles = DATOS.perfil_horario[municipio?.codigo || "regional"];
+  salida("perfil-horario").hidden = !perfiles;
+  if (!perfiles) return;
+  const mes = Number(salida("mes-horario").value || 7);
+  const datos = perfiles[mes];
+  if (!datos) return;
+  salida("titulo-horas").textContent = "Día medio · Meteorología de " + DATOS.meteorologia.anio + " · " + territorio;
+  const mayor = Math.max(0, ...Object.values(perfiles).flat());
+  const [factor, unidad] = mayor >= 1000 ? [1000, "MW"] : [1, "kW"];
+  const paso = mayor > 0 ? Math.pow(10, Math.floor(Math.log10(mayor / 4))) : 1;
+  const techo = 4 * Math.ceil(mayor / (4 * paso) || 1) * paso;
+  const x = h => 66 + h * 24;
+  const y = k => 164 - (k / techo) * 132;
+  const ns = "http://www.w3.org/2000/svg";
+  const dibujar = (tipo, aspectos, texto) => {
+    const nodo = document.createElementNS(ns, tipo);
+    for (const [clave, valor] of Object.entries(aspectos)) nodo.setAttribute(clave, valor);
+    if (texto) nodo.textContent = texto;
+    return nodo;
+  };
+  const svg = dibujar("svg", {viewBox: "0 0 654 202", role: "img", class: "perfil-svg",
+    "aria-label": "Potencia media por hora UTC en " + nombreMes(mes) + " · " + territorio});
+  for (let i = 0; i <= 4; i++) {
+    const potencia = i * techo / 4;
+    svg.append(dibujar("path", {d: `M66 ${y(potencia)} H618`, class: "rejilla-horas"}),
+        dibujar("text", {x: 58, y: y(potencia) + 4, "text-anchor": "end"}, numero.format(potencia / factor)));
+  }
+  for (const hora of [0, 4, 8, 12, 16, 20, 23]) {
+    svg.append(dibujar("text", {x: x(hora), y: 184, "text-anchor": "middle"}, String(hora).padStart(2, "0")));
+  }
+  svg.append(dibujar("text", {x: 58, y: 17, "text-anchor": "end"}, unidad),
+      dibujar("text", {x: 650, y: 184, "text-anchor": "end"}, "UTC"),
+      dibujar("polyline", {points: datos.map((p, h) => `${x(h)},${y(p)}`).join(" "), class: "perfil-linea"}));
+  datos.forEach((p, h) => {
+    const punto = dibujar("circle", {cx: x(h), cy: y(p), r: 3, class: "perfil-punto"});
+    punto.append(dibujar("title", {}, `${h}:00 UTC · ${numero.format(p / factor)} ${unidad}`));
+    svg.append(punto);
+  });
+  const detalle = document.createElement("details");
+  detalle.append(etiqueta("summary", "Valores horarios"));
+  const lista = etiqueta("ul", "", "valores-horas");
+  datos.forEach((p, h) => lista.append(etiqueta("li", `${h}:00 · ${numero.format(p / factor)} ${unidad}`)));
+  detalle.append(lista);
+  salida("grafico-horas").replaceChildren(svg, detalle);
+}
+mensual(null);
+if (DATOS.hipotesis.tecnologia) {
+  salida("tecnologia").hidden = false;
+  salida("evidencia-previa").value = t.area_horizontal_m2 ? 100 * t.area_evidencia_previa_m2 / t.area_horizontal_m2 : 0;
+  salida("fraccion-previa").textContent = fraccion(t.area_evidencia_previa_m2);
+  salida("resultado-tecnologico").textContent =
+    "Las anotaciones manuales de 2014, 2017 y 2020 acreditan presencia en el emplazamiento. La fecha de los módulos actuales " +
+    "depende de su persistencia o sustitución. La tabla muestra escenarios para tecnología de 2010 en adelante.";
+  for (const [clave, etiqueta] of Object.entries({
+    persistencia_baja: "Tecnología de 2010 y 0,9 % de degradación anual",
+    persistencia_alta: "Persistencia y tecnología más reciente compatible",
+    renovacion_alta: "Renovación integral hipotética"
+  })) {
+    fila("escenarios-tecnologicos", [etiqueta, numero.format(t["nominal_kwp_" + clave] / 1000),
+      numero.format(t["efectiva_kw_" + clave] / 1000), numero.format(t["produccion_kwh_" + clave] / 1e6)]);
+  }
+}
+if (DATOS.meteorologia !== null) {
+  salida("horarias").textContent = "Total regional de las huellas de " + t.anio + " con meteorología de " +
+    DATOS.meteorologia.anio + ": " +
+    numero.format(DATOS.meteorologia.produccion_kwh / 1e6) + " GWh.";
+}
+function tablaMunicipios() {
+  salida("municipios").replaceChildren();
+  const filtro = normalizar(salida("filtro").value);
+  const clave = salida("indicador").value;
+  for (const m of DATOS.tablas.filter(m => normalizar(m.municipio).includes(filtro)).sort((a, b) => (b[clave] ?? -1) - (a[clave] ?? -1))) {
+    const tr = fila("municipios", [m.municipio, entero.format(m.componentes), numero.format(m.area_horizontal_m2 / 1e4),
+      m.cobertura_km2 == null ? "—" : numero.format(m.cobertura_km2),
+      m.densidad_m2_km2 == null ? "—" : numero.format(m.densidad_m2_km2),
+      numero.format(m.potencia_kwp / 1e3), numero.format(m.produccion_kwh / 1e6)]);
+    const boton = document.createElement("button");
+    boton.className = "enlace-municipio";
+    boton.type = "button";
+    boton.textContent = m.municipio;
+    boton.addEventListener("click", () => seleccionarMunicipio(m.codigo));
+    tr.cells[0].replaceChildren(boton);
+  }
+}
+const mapa = L.map("mapa", {maxZoom: 22});
+const escala = {
+  area_horizontal_m2: [1e4, "ha"],
+  densidad_m2_km2: [1, "m²/km²"],
+  potencia_kwp: [1e3, "MWp"],
+  produccion_kwh: [1e6, "GWh/año"],
+  componentes: [1, "componentes"]
 };
-const nombres = Object.fromEntries(datos.municipios.features.map(f => [f.properties.codigo, f.properties.municipio]));
-nombres.fuera = 'Sin adscripción municipal';
-const observaciones = new Map();
-for (const fila of datos.serie) {
-    if (!observaciones.has(fila.id_instalacion)) observaciones.set(fila.id_instalacion, {});
-    observaciones.get(fila.id_instalacion)[fila.anio] = fila;
+const indicador = () => salida("indicador").value;
+const colores = ["#e8eef3", "#bad8ee", "#73b6dc", "#3284b6", "#145678"];
+const cortesDensidad = [10, 30, 100, 300, 1000];
+const coloresDensidad = ["#eef5f8", "#cfe4ef", "#9cc9db", "#5c9fb9", "#257491", "#123e59"];
+const sinCobertura = "#c3c9cd";
+const maximoIndicador = () => Math.max(0, ...DATOS.tablas.map(m => m[indicador()]));
+function leyenda() {
+  const [unidad, simbolo] = escala[indicador()];
+  const maximo = maximoIndicador() / unidad;
+  const caja = salida("escala");
+  caja.replaceChildren();
+  const densidad = indicador() === "densidad_m2_km2";
+  salida("nota-densidad").hidden = !densidad || campania() !== oficial;
+  const rangos = densidad ? ["0–<10", "10–<30", "30–<100", "100–<300", "300–<1000", "≥1000"] :
+    colores.slice(0, maximo > 0 ? 5 : 1).map((_, i) => i ? numero.format((i - 1) * maximo / 4) + "–" + numero.format(i * maximo / 4) : "0");
+  const muestrasColor = densidad ? [...coloresDensidad, sinCobertura] : colores.slice(0, rangos.length);
+  muestrasColor.forEach((color, i) => {
+    const item = document.createElement("span");
+    const muestra = document.createElement("span");
+    muestra.className = "muestra-color";
+    muestra.style.background = color;
+    item.append(muestra, rangos[i] === undefined ? "Sin cobertura" : rangos[i] + " " + simbolo);
+    caja.append(item);
+  });
 }
-const clave = (...valores) => JSON.stringify(valores);
-const resumenes = new Map(datos.resumen.map(r => [clave(r.modo, r.anio, r.uso, r.revision, r.codigo), r]));
-const candidatosPorId = new Map(datos.candidatos.map(c => [c.id_instalacion, c]));
-const vistas = ['resumen', 'analisis'];
-const urlOrtofoto = anio => `https://geoservicios.cantabria.es/inspire/rest/services/Ortofoto_${anio}_WebMercator/MapServer/tile/{z}/{y}/{x}`;
-let modo = 'inventario';
-let seleccion = null;
-let mapa, municipios, puntos, mascaras, contexto, ortofoto;
-let mascarasRegionales;
-let limiteEscala = 1;
+const oficial = t.anio;
+const campania = () => Number(salida("anio").value);
+const municipal = () => salida("municipio").value;
+const nombres = new Map(DATOS.tablas.map(m => [m.codigo, m]));
+const muestras = Object.entries(DATOS.muestras);
+const detecciones = DATOS.detecciones.features;
+const porId = new Map(detecciones.map((f, i) => [f.properties.id_deteccion, i]));
+const fuentes = {positiva: "Paneles anotados", ausente: "Ausencia anotada", modelo: "Segmentación U-Net"};
+const coloresFuente = {positiva: "#21aaff", ausente: "#c8d4dd", modelo: "#ffb934"};
+const servicioOrtofoto = anio =>
+  `https://geoservicios.cantabria.es/inspire/rest/services/Ortofoto_${anio}_WebMercator/MapServer`;
+const urlOrtofoto = anio => servicioOrtofoto(anio) + "/tile/{z}/{y}/{x}";
+function urlRecorte(anio, limites) {
+  const consulta = new URLSearchParams({bbox: limites.join(","), bboxSR: 25830, imageSR: 25830,
+    size: "400,400", format: "jpg", dpi: 96, f: "image"});
+  return servicioOrtofoto(anio) + "/export?" + consulta;
+}
+const ortofoto = L.tileLayer(urlOrtofoto(oficial), {
+  maxNativeZoom: 19, maxZoom: 22, noWrap: true,
+  attribution: 'Ortofoto · <a href="https://mapas.cantabria.es/">Gobierno de Cantabria</a> e IGN/CNIG'
+});
+const calles = L.tileLayer("https://www.ign.es/wmts/ign-base?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=IGNBaseTodo" +
+  "&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}", {
+  maxNativeZoom: 20, maxZoom: 22, noWrap: true,
+  attribution: '<a href="https://www.ign.es/">© Instituto Geográfico Nacional</a>'
+});
+let fondoActivo;
+let seleccion;
 let pagina = 0;
-const filasPorPagina = 20;
+let seleccionFiltrada = [];
+const porPagina = 10;
 
-function opciones(id, valores, inicial) {
-    elemento(id).innerHTML = valores.map(([valor, titulo]) =>
-        `<option value="${texto(valor)}">${texto(titulo)}</option>`).join('');
-    elemento(id).value = inicial;
+function estilo(f) {
+  const maximo = maximoIndicador();
+  const valor = maximo ? f.properties[indicador()] / maximo : 0;
+  const clase = valor > 0 ? Math.min(4, Math.ceil(valor * 4)) : 0;
+  const densidad = f.properties.densidad_m2_km2;
+  const fondo = indicador() !== "densidad_m2_km2" ? colores[clase] : densidad == null ? sinCobertura :
+    coloresDensidad[cortesDensidad.filter(corte => densidad >= corte).length];
+  const sinFondo = salida("fondo").value === "sin-fondo";
+  const regional = campania() === oficial;
+  return {color: f.properties.codigo === municipal() ? "#fcba3c" : sinFondo ? "#477287" : "#d8ecf3",
+    weight: f.properties.codigo === municipal() ? 2 : 1, fillColor: fondo,
+    fillOpacity: regional && mapa.getZoom() < 13 ? (sinFondo ? .85 : .62) : 0};
 }
 
-function filtros() {
-    return Object.fromEntries(['anio', 'municipio', 'uso', 'revision', 'metrica'].map(id => [id, elemento(id).value]));
-}
-
-function regionalActiva(f = filtros()) {
-    return Boolean(datos.deteccion_regional) && modo === 'inventario' && f.anio === '2023';
-}
-
-function resumen(anio, codigo, vista = modo) {
-    const f = filtros();
-    return resumenes.get(clave(vista, Number(anio), f.uso, f.revision, codigo));
-}
-
-function candidatosFiltrados(vista = modo) {
-    const f = filtros();
-    return datos.candidatos.filter(c => (vista !== 'muestra' || c.muestra) &&
-        (f.municipio === '*' || c.codigo === f.municipio) &&
-        (f.uso === '*' || c.uso === f.uso) && (f.revision === '*' || c.revision === f.revision));
-}
-
-function fuenteCampania(anio) {
-    const fuentes = datos.fuentes[anio] || [];
-    const modelo = fuentes.some(fuente => fuente.startsWith('modelo'));
-    if (modelo && fuentes.includes('labelme')) return 'Superficies manuales y estimadas por el modelo.';
-    if (modelo) return 'Superficie estimada por el modelo.';
-    if (fuentes.includes('labelme')) return 'Superficie anotada manualmente.';
-    return 'Sin superficie delimitada en esta campaña.';
-}
-
-function barras(id, filas, unidad = '') {
-    const maximo = Math.max(1, ...filas.map(f => f[1] ?? 0));
-    elemento(id).innerHTML = `<div class="barras">${filas.map(([nombre, valor]) =>
-        `<div class="barra"><span>${texto(nombre)}</span><div><i style="width:${100 * (valor ?? 0) / maximo}%"></i></div>` +
-        `<strong>${numero(valor)}${valor == null ? '' : unidad}</strong></div>`).join('')}</div>`;
-}
-
-function cambiarVista(vista) {
-    for (const nombre of vistas) {
-        const activa = nombre === vista;
-        elemento(`vista-${nombre}`).hidden = !activa;
-        elemento(`tab-${nombre}`).classList.toggle('activo', activa);
-        elemento(`tab-${nombre}`).setAttribute('aria-selected', String(activa));
-    }
-    if (vista === 'resumen' && mapa) requestAnimationFrame(() => mapa.invalidateSize());
-}
-
-function filasSeleccionadas() {
-    const anio = Number(elemento('anio').value);
-    return candidatosFiltrados().map(c => ({ ...c, ...observaciones.get(c.id_instalacion)[anio] }));
-}
-
-function percentil(ordenadas, p) {
-    if (!ordenadas.length) return null;
-    const posicion = (ordenadas.length - 1) * p;
-    const abajo = Math.floor(posicion), arriba = Math.ceil(posicion);
-    return ordenadas[abajo] + (ordenadas[arriba] - ordenadas[abajo]) * (posicion - abajo);
-}
-
-function nombreUso(uso) {
-    const nombres = {
-        'Residencial en vivienda no colectiva': 'Residencial no colectivo',
-        'Residencial en vivienda colectiva': 'Residencial colectivo',
-        'Industrial o manufacturero o logístico-almacenaje': 'Industrial / logística',
-        'Instalación agrícola o ganadera': 'Agrícola / ganadero',
-        'Turístico u hostelero u ocio y espectáculos': 'Turístico / hostelero / ocio',
-        'Servicios administrativos o de oficinas': 'Oficinas / administración',
-        'Sanitario y asistencial': 'Sanitario / asistencial',
-        'Sin dato cartográfico': 'Sin dato',
-    };
-    return nombres[uso] || uso;
-}
-
-function nombreFuente(fuente) {
-    if (fuente === 'labelme') return 'Manual';
-    if (fuente === 'seleccion_anterior') return 'Revisión anterior';
-    if (fuente?.startsWith('modelo')) return 'Modelo';
-    return '';
-}
-
-function dibujarUsos(filas) {
-    if (!filas.length) {
-        elemento('usos').innerHTML = '<p class="nota">Sin superficies positivas en esta selección.</p>';
-        return;
-    }
-    const grupos = new Map();
-    for (const fila of filas) {
-        const uso = fila.uso.includes(';') ? 'Varios usos' : nombreUso(fila.uso);
-        grupos.set(uso, (grupos.get(uso) || 0) + 1);
-    }
-    const conocidos = [...grupos].filter(([uso]) => uso !== 'Sin dato').sort((a, b) => b[1] - a[1]);
-    const partes = conocidos.slice(0, 5);
-    const otros = conocidos.slice(5).reduce((suma, fila) => suma + fila[1], 0);
-    if (otros) partes.push(['Otros usos', otros]);
-    if (grupos.has('Sin dato')) partes.push(['Sin dato', grupos.get('Sin dato')]);
-    const colores = ['#117c78', '#3577a5', '#ba7b31', '#805ca3', '#7f984c', '#b46e7b'];
-    let inicio = 0;
-    const segmentos = [], leyenda = [];
-    partes.forEach(([uso, n], i) => {
-        const color = uso === 'Sin dato' ? '#b6c2c0' : colores[i];
-        const porcentaje = 100 * n / filas.length;
-        segmentos.push(`${color} ${inicio}% ${inicio + porcentaje}%`);
-        inicio += porcentaje;
-        leyenda.push(`<li><i style="background:${color}"></i><span>${texto(uso)}</span>` +
-            `<strong>${numero(n)} · ${numero(porcentaje, 1)} %</strong></li>`);
+const municipios = L.geoJSON(DATOS.municipios, {
+  style: estilo,
+  onEachFeature: (f, capa) => {
+    capa.bindTooltip(() => {
+      const [unidad, simbolo] = escala[indicador()];
+      const p = f.properties;
+      if (campania() !== oficial) return etiqueta("span", p.municipio);
+      const valor = p[indicador()] == null ? "Sin cobertura" : numero.format(p[indicador()] / unidad) + " " + simbolo;
+      const cobertura = indicador() === "densidad_m2_km2" ? " · " + numero.format(p.cobertura_pct) + " % del municipio procesado" : "";
+      return etiqueta("span", p.municipio + " · " + valor + cobertura);
     });
-    elemento('usos').innerHTML = `<div class="reparto"><div class="anillo" aria-hidden="true" ` +
-        `style="background:conic-gradient(${segmentos.join(',')})"></div><ul>${leyenda.join('')}</ul></div>`;
+    capa.on("click", () => seleccionarMunicipio(f.properties.codigo));
+  }
+}).addTo(mapa);
+const municipioCapa = new Map(municipios.getLayers().map(c => [c.feature.properties.codigo, c]));
+const limitesRegion = municipios.getBounds();
+
+mapa.createPane("contexto").style.zIndex = 430;
+mapa.createPane("mascaras").style.zIndex = 440;
+mapa.createPane("puntos").style.zIndex = 450;
+const puntosMapa = L.layerGroup().addTo(mapa);
+const marcosMapa = L.layerGroup().addTo(mapa);
+const mascarasMapa = L.layerGroup().addTo(mapa);
+const contextoMapa = L.layerGroup().addTo(mapa);
+
+const contexto = Object.fromEntries(Object.entries(DATOS.contexto).map(([nombre, entrada]) => [
+  nombre, {relaciones: entrada.relaciones, entidades: new Map(entrada.geojson.features.map(f =>
+    [f.properties[nombre === "edificios" ? "id_edificio" : "id_parcela"], f]))}
+]));
+const usaContexto = Object.keys(contexto).length > 0;
+const usoPorDeteccion = new Map();
+for (const [id, ids] of Object.entries(contexto.edificios?.relaciones || {})) {
+  usoPorDeteccion.set(id, [...new Set(ids.map(c => contexto.edificios.entidades.get(c).properties.uso_del_suelo).filter(Boolean))]);
 }
 
-function actualizarInstalaciones() {
-    const filas = filasSeleccionadas();
-    const positivas = filas.filter(f => f.superficie_horizontal_m2 > 0);
-    const areas = positivas.map(f => f.superficie_modulos_m2).filter(a => a > 0).sort((a, b) => a - b);
-    const conUso = positivas.filter(f => f.uso !== 'Sin dato cartográfico').length;
-    const tarjetas = [
-        [numero(positivas.length), 'agrupaciones con superficie', 'En la campaña seleccionada'],
-        [numero(percentil(areas, .5), 1), 'm² de módulos · mediana', 'La mitad tiene una superficie menor o igual'],
-        [numero(percentil(areas, .9), 1), 'm² de módulos · percentil 90', 'El 90 % tiene una superficie menor o igual'],
-        [positivas.length ? `${numero(100 * conUso / positivas.length, 1)} %` : 'Sin dato', 'con uso cartográfico', 'Referencia CBT23, no clasificación manual'],
-    ];
-    elemento('resumen-instalaciones').innerHTML = tarjetas.map(([valor, titulo, nota]) =>
-        `<div class="total"><strong>${valor}</strong><span>${titulo}</span><small>${nota}</small></div>`).join('');
-    const limites = [0, 5, 10, 20, 50, 100, 250, 1000, Infinity];
-    const rangos = ['< 5 m²', '5 a < 10', '10 a < 20', '20 a < 50', '50 a < 100', '100 a < 250', '250 a < 1000', '≥ 1000 m²'];
-    barras('tamanos', rangos.map((rango, i) => [rango,
-        areas.filter(a => a >= limites[i] && a < limites[i + 1]).length]));
-    const sinArea = filas.filter(f => f.estado === 'presente' && f.superficie_horizontal_m2 == null).length;
-    elemento('tamanos-nota').textContent = `${numero(areas.length)} agrupaciones con superficie de módulos. ` +
-        `Se usa la inclinación LiDAR cuando está disponible o una referencia del inventario. ${numero(sinArea)} presencias sin contorno quedan fuera.`;
-    dibujarUsos(positivas);
-    elemento('usos-nota').textContent = 'Reparto por número de agrupaciones con superficie, no por m². ' +
-        'Uso de la edificación según CBT23/LULC23, aplicado a todas las campañas. No identifica chalets, urbanizaciones ni titularidad pública.';
-    const soportes = [
-        ['Un edificio claro', 'un_edificio'],
-        ['Varios edificios claros', 'varios_edificios'],
-        ['Parcial o dudosa', 'atribucion_dudosa'],
-        ['Sin coincidencia', 'sin_coincidencia'],
-    ].map(([nombre, soporte]) => [nombre, positivas.filter(f => f.soporte === soporte).length]);
-    barras('soportes', soportes.filter(([, n]) => n > 0));
-    if (!positivas.length) elemento('soportes').innerHTML = '<p class="nota">Sin superficies positivas en esta selección.</p>';
-    actualizarTabla();
+function opcionesTemporales() {
+  for (const anio of DATOS.campanias) salida("anio").add(new Option(anio, anio));
+  salida("anio").value = oficial;
+  for (const m of [...DATOS.tablas].sort((a, b) => a.municipio.localeCompare(b.municipio, "es"))) {
+    salida("municipio").add(new Option(m.municipio, m.codigo));
+  }
+  for (const uso of [...new Set([...usoPorDeteccion.values()].flat())].sort((a, b) => a.localeCompare(b, "es"))) {
+    salida("uso-registro").add(new Option(uso, uso));
+  }
 }
 
-function filasTabla() {
-    const busqueda = elemento('buscar-instalacion').value.trim().toLocaleLowerCase('es');
-    return filasSeleccionadas().filter(f =>
-        `${f.id_instalacion} ${nombres[f.codigo]}`.toLocaleLowerCase('es').includes(busqueda)
-    ).sort((a, b) => (b.superficie_horizontal_m2 ?? -1) - (a.superficie_horizontal_m2 ?? -1));
+function actualizarFondo() {
+  const tipo = salida("fondo").value;
+  const nuevo = tipo === "ortofoto" ? ortofoto : tipo === "calles" ? calles : null;
+  salida("estado-fondo").hidden = true;
+  if (fondoActivo && fondoActivo !== nuevo) mapa.removeLayer(fondoActivo);
+  if (tipo === "ortofoto") ortofoto.setUrl(urlOrtofoto(campania()));
+  if (nuevo && nuevo !== fondoActivo) nuevo.addTo(mapa);
+  fondoActivo = nuevo;
 }
 
-function actualizarTabla() {
-    const filas = filasTabla();
-    pagina = Math.min(pagina, Math.max(0, Math.ceil(filas.length / filasPorPagina) - 1));
-    const inicio = pagina * filasPorPagina;
-    const visibles = filas.slice(inicio, inicio + filasPorPagina);
-    elemento('tabla-instalaciones').innerHTML = visibles.length ? visibles.map(f =>
-        `<tr><td><button class="identificador" type="button" data-instalacion="${texto(f.id_instalacion)}">${texto(f.id_instalacion)}</button>` +
-        `<small>${texto(nombres[f.codigo])}</small></td><td title="${texto(f.uso)}">${texto(nombreUso(f.uso))}</td>` +
-        `<td>${texto(etiquetas[f.estado])}<small>${texto(nombreFuente(f.fuente_superficie))}</small></td>` +
-        `<td>${numero(f.superficie_horizontal_m2, 1)}</td></tr>`).join('') :
-        '<tr><td colspan="4">Sin resultados para esta selección.</td></tr>';
-    elemento('filas-instalaciones').textContent = filas.length ?
-        `${numero(inicio + 1)}–${numero(inicio + visibles.length)} de ${numero(filas.length)} · campaña ${filtros().anio}` : '0 resultados';
-    elemento('pagina-anterior').disabled = pagina === 0;
-    elemento('pagina-siguiente').disabled = inicio + filasPorPagina >= filas.length;
-}
-
-function descargarCSV(nombre, columnas, filas) {
-    const csv = [columnas, ...filas].map(f => f.map(v => `"${String(v ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = nombre;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function descargarResumen(energia = false) {
-    if (!energia && regionalActiva()) {
-        const total = datos.deteccion_regional.resumen['*'];
-        descargarCSV('detecciones_regionales_2023.csv', ['codigo', 'municipio', 'superficie_m2', 'detecciones'],
-            [['*', 'Cantabria', total.superficie_m2, total.detecciones],
-             ...Object.entries(nombres).map(([codigo, municipio]) => {
-                 const fila = datos.deteccion_regional.resumen[codigo];
-                 return [codigo, municipio, fila?.superficie_m2 ?? 0, fila?.detecciones ?? 0];
-             })]);
-        return;
+for (const capa of [ortofoto, calles]) {
+  capa.on("tileerror", () => {
+    if (fondoActivo === capa && !capa.getContainer()?.querySelector(".leaflet-tile-loaded")) {
+      salida("estado-fondo").textContent =
+        "El fondo cartográfico no está disponible. Las capas de resultados siguen visibles en la opción Sin fondo.";
+      salida("estado-fondo").hidden = false;
     }
-    const columnas = energia ? [
-        'modo', 'anio', 'uso', 'revision', 'codigo', 'superficie_m2',
-        'produccion_min_mwh', 'produccion_central_mwh', 'produccion_max_mwh',
-        'potencia_central_kwp', 'superficie_antiguedad_supuesta_m2',
-        'superficie_modulos_m2',
-    ] : Object.keys(datos.resumen[0] || {});
-    descargarCSV(energia ? 'produccion_estimada.csv' : 'resumen_municipal.csv',
-        columnas, datos.resumen.map(f => columnas.map(c => f[c])));
+  });
+  capa.on("tileload", () => { if (fondoActivo === capa) salida("estado-fondo").hidden = true; });
 }
 
-function descargarInstalaciones() {
-    const columnas = ['id_instalacion', 'anio', 'municipio', 'uso_cartografico_2023', 'edificios', 'parcelas',
-        'estado', 'superficie_horizontal_m2', 'fuente_superficie', 'instalacion_desde', 'instalacion_hasta',
-        'estado_periodo', 'instalacion_confirmada', 'revision'];
-    const filas = filasTabla().map(f => [f.id_instalacion, f.anio, nombres[f.codigo], f.uso, f.edificios,
-        f.parcelas, f.estado, f.superficie_horizontal_m2, f.fuente_superficie,
-        f.instalacion_desde, f.instalacion_hasta, f.estado_periodo, f.instalacion_confirmada, f.revision]);
-    descargarCSV(`instalaciones_${filtros().anio}.csv`, columnas, filas);
+function dibujarContexto() {
+  contextoMapa.clearLayers();
+  if (!salida("ver-contexto").checked || mapa.getZoom() < 16 || !seleccion) return;
+  const ids = seleccion.tipo === "modelo" ? [seleccion.id] : idsEnRecorte(seleccion.id);
+  for (const [nombre, {relaciones, entidades}] of Object.entries(contexto)) {
+    const objetos = [...new Set(ids.flatMap(id => relaciones[id] || []))].map(id => entidades.get(id));
+    L.geoJSON(objetos, {pane: "contexto",
+      style: {color: "#e492ff", weight: 2, fill: false, dashArray: nombre === "parcelas" ? "6 5" : null},
+      onEachFeature: (f, capa) => {
+        const p = f.properties;
+        capa.bindTooltip(etiqueta("span", p.referencia_catastral || p.id_parcela || p.uso_del_suelo || p.id_edificio));
+      }
+    }).addTo(contextoMapa);
+  }
 }
 
-function actualizarGraficos() {
-    const f = filtros();
-    const cohorte = candidatosFiltrados('muestra');
-    const campo = f.metrica === 'con_mascara' ? 'presentes' : f.metrica;
-    const titulos = { superficie_m2: 'Superficie de la muestra comparable', presentes: 'Presencia en la muestra comparable', produccion_central_mwh: 'Producción estimada · MWh/año' };
-    elemento('evolucion-titulo').textContent = titulos[campo];
-    barras('evolucion', datos.comparables.map(anio => [anio, resumen(anio, f.municipio, 'muestra')?.[campo]]), campo === 'superficie_m2' ? ' m²' : '');
-    elemento('cohorte').textContent = datos.comparables.length ?
-        `${numero(cohorte.length)} agrupaciones con área comparable en ${datos.comparables.join(', ')}.` :
-        'Se necesitan al menos dos campañas con superficies revisadas para comparar.';
-
-    const elegidos = candidatosFiltrados();
-    const intervalos = new Map();
-    for (const c of elegidos.filter(c => c.estado_periodo === 'acotado')) {
-        const nombre = `${c.instalacion_desde}–${c.instalacion_hasta}`;
-        intervalos.set(nombre, (intervalos.get(nombre) ?? 0) + 1);
-    }
-    const filas = [...intervalos].sort((a, b) => a[0].localeCompare(b[0]));
-    barras('periodos', filas);
-    const acotados = filas.reduce((s, f) => s + f[1], 0);
-    elemento('periodos-nota').textContent = `${numero(acotados)} intervalos acotados; ${numero(elegidos.filter(c => c.estado_periodo === 'sin_ausencia_previa').length)} sin ausencia previa. ${numero(elegidos.filter(c => !['acotado', 'sin_ausencia_previa'].includes(c.estado_periodo)).length)} por confirmar o resolver. El intervalo va desde la última ausencia hasta la primera presencia.`;
-
-    if (!elemento('intervalo').value) {
-        barras('cambios', []);
-        elemento('cambios-nota').textContent = 'Faltan campañas con áreas comparables.';
-        return;
-    }
-    const [antes, despues] = elemento('intervalo').value.split(',');
-    const parejas = cohorte.map(c => {
-        const filas = observaciones.get(c.id_instalacion);
-        return [filas[antes].superficie_horizontal_anotada_m2, filas[despues].superficie_horizontal_anotada_m2];
-    });
-    const conPaneles = parejas.filter(([a, b]) => a > 0 || b > 0);
-    const diferencias = conPaneles.map(([a, b]) => b - a);
-    const limites = [-Infinity, -20, -5, 5, 20, Infinity];
-    const rangos = ['< −20 m²', '−20 a −5', '−5 a +5', '+5 a +20', '≥ +20 m²'];
-    barras('cambios', rangos.map((nombre, i) => [nombre,
-        diferencias.filter(d => d >= limites[i] && d < limites[i + 1]).length]));
-    const aparecen = conPaneles.filter(([a, b]) => a === 0 && b > 0).length;
-    const desaparecen = conPaneles.filter(([a, b]) => a > 0 && b === 0).length;
-    elemento('cambios-nota').textContent = `${numero(conPaneles.length)} agrupaciones con paneles en alguna de las dos fechas. ` +
-        `${numero(parejas.length - conPaneles.length)} ausentes en ambas fechas, separados del histograma. ` +
-        `Aparecen: ${numero(aparecen)}; desaparecen: ${numero(desaparecen)}. ` +
-        'Área horizontal anotada: un cambio pequeño puede proceder del dibujo o de la imagen; no prueba una ampliación.';
+const limitesMuestra = new Map();
+for (const a of Object.values(DATOS.historico)) {
+  for (const f of a.ventanas.features) {
+    if (!limitesMuestra.has(f.properties.id)) limitesMuestra.set(f.properties.id, L.geoJSON(f).getBounds());
+  }
+}
+function idsEnRecorte(id) {
+  const limites = limitesMuestra.get(id);
+  return DATOS.puntos.flatMap((p, i) => limites.contains(p) ? [detecciones[i].properties.id_deteccion] : []);
 }
 
-function actualizarTotales() {
-    const f = filtros();
-    const r = resumen(f.anio, f.municipio);
-    const regional = regionalActiva(f);
-    const deteccion = datos.deteccion_regional?.resumen[f.municipio];
-    const tarjetas = regional ? [
-        [numero(deteccion?.superficie_m2 ?? 0, 1), 'm² horizontales detectados', 'Pasada regional del modelo'],
-        [numero(deteccion?.detecciones ?? 0), 'polígonos detectados', 'Una instalación puede contener varios polígonos'],
-    ] : [
-        [numero(r?.superficie_m2, 1), 'm² horizontales observados', fuenteCampania(f.anio)],
-        [numero(r?.con_mascara ?? 0), 'agrupaciones con paneles', 'Con superficie delimitada en esta campaña'],
-        [numero(r?.ausentes ?? 0), 'ausencias confirmadas', 'En la campaña seleccionada'],
-        [numero(r?.sin_estado_resuelto ?? 0), 'estados pendientes', 'Incluye detecciones sin confirmar y vínculos pendientes'],
-    ];
-    elemento('totales').innerHTML = tarjetas.map(([valor, titulo, nota]) =>
-        `<div class="total"><strong>${valor}</strong><span>${titulo}</span><small>${nota}</small></div>`).join('');
-    if (regional) {
-        elemento('alcance').textContent = 'Campaña 2023 · Detección regional del modelo. Acerca el mapa para ver las máscaras.';
-        return;
-    }
-    elemento('alcance').textContent = modo === 'muestra' ?
-        `Muestra comparable de ${datos.comparables.join(', ')}: mismas agrupaciones con áreas revisadas en todas las fechas.` :
-        `Campaña ${f.anio}. ${fuenteCampania(f.anio)} Inventario seleccionado; la cobertura cambia entre campañas.`;
-}
-
-function actualizarEnergia() {
-    if (!datos.energia) return;
-    const f = filtros();
-    const r = resumen(f.anio, f.municipio);
-    const perdidas = datos.energia.escenarios;
-    const tarjetas = [
-        [numero(r?.produccion_central_mwh), 'MWh/año · estimación de referencia', `${perdidas.central.perdidas_operativas_pct} % de pérdidas operativas`],
-        [`${numero(r?.produccion_min_mwh)} – ${numero(r?.produccion_max_mwh)}`, 'MWh/año · sensibilidad', `Entre ${perdidas.max.perdidas_operativas_pct} % y ${perdidas.min.perdidas_operativas_pct} % de pérdidas operativas`],
-        [numero(r?.potencia_central_kwp != null ? r.potencia_central_kwp / 1000 : null, 2), 'MWp · potencia nominal estimada', 'Potencia inicial; la producción sí descuenta degradación'],
-        [numero(r?.superficie_modulos_m2), 'm² · superficie de módulos', 'Superficie estimada al corregir la inclinación'],
-    ];
-    elemento('energia-totales').innerHTML = tarjetas.map(([valor, titulo, nota]) =>
-        `<div class="total"><strong>${valor}</strong><span>${titulo}</span><small>${nota}</small></div>`).join('');
-    const unidad = f.municipio === '*' ? 'inventario seleccionado' : nombres[f.municipio];
-    elemento('energia-alcance').textContent = `Campaña ${f.anio} · ${unidad}. ` +
-        'Producción anual representativa sobre la superficie disponible, con clima medio de PVGIS. ' +
-        fuenteCampania(f.anio);
-    const rendimiento = r?.superficie_m2 > 0 ? r.produccion_central_mwh * 1000 / r.superficie_m2 : null;
-    const sinFecha = r?.superficie_m2 > 0 ? 100 * r.superficie_antiguedad_supuesta_m2 / r.superficie_m2 : null;
-    if (rendimiento == null) {
-        elemento('energia-edades').textContent = 'No hay superficie positiva delimitada en esta selección.';
-        return;
-    }
-    elemento('energia-edades').textContent = `${numero(rendimiento)} kWh por m² horizontal y año. ` +
-        `En el ${numero(sinFecha, 1)} % de la superficie se usa la primera evidencia como referencia de edad.`;
-}
-
-function mostrarSupuestosEnergia() {
-    const h = datos.energia;
-    document.querySelector('.bloque-energia').hidden = !h;
-    if (!h) return;
-    const nombres = { min: 'Más pérdidas', central: 'Referencia', max: 'Menos pérdidas' };
-    const filas = Object.entries(h.escenarios).map(([nombre, e]) => `<tr><td>${nombres[nombre]}</td>` +
-        `<td>${e.perdidas_operativas_pct} %</td></tr>`).join('');
-    const etiquetas = { radiacion: 'Radiación', inclinacion: 'Inclinación', orientacion: 'Orientación', superficie: 'Superficie', eficiencia: 'Tecnología y época',
-        antiguedad: 'Año de referencia', ampliaciones: 'Ampliaciones y renovaciones', perdidas: 'Pérdidas',
-        periodo: 'Año representativo', limites: 'Alcance del rango' };
-    elemento('energia-supuestos').innerHTML = '<div class="tabla-supuestos"><table><thead><tr>' +
-        '<th>Cálculo</th><th>Pérdidas operativas</th>' +
-        `</tr></thead><tbody>${filas}</tbody></table></div>` +
-        Object.entries(etiquetas).map(([clave, titulo]) => `<p><strong>${titulo}.</strong> ${texto(h[clave])}</p>`).join('') +
-        '<p><strong>Eficiencias de referencia.</strong> ' + Object.entries(h.eficiencia_por_anio).map(([a, e]) => `${a}: ${numero(e * 100, 1)} %`).join(' · ') + '</p>' +
-        '<p><strong>Fuentes:</strong> ' + Object.entries(h.fuentes).map(([nombre, url]) => `<a href="${texto(url)}" target="_blank" rel="noopener">${texto(nombre)}</a>`).join(' · ') + '</p>';
-}
-
-function maximoEscala() {
-    if (regionalActiva()) {
-        return Math.max(1, ...Object.entries(datos.deteccion_regional.resumen)
-            .filter(([codigo]) => !['*', 'fuera'].includes(codigo)).map(([, r]) => r.superficie_m2));
-    }
-    const anios = modo === 'muestra' ? datos.comparables : datos.anios;
-    return Math.max(1, ...datos.resumen.filter(r => r.modo === modo && anios.includes(r.anio) &&
-        r.uso === '*' && r.revision === '*' && !['*', 'fuera'].includes(r.codigo))
-        .map(r => r[filtros().metrica] ?? 0));
-}
-
-function color(valor) {
-    if (valor == null) return '#d3dcda';
-    if (valor === 0) return '#ffffff';
-    const t = Math.sqrt(Math.min(1, valor / limiteEscala));
-    const a = [224, 240, 235], b = [6, 67, 66];
-    return `rgb(${a.map((v, i) => Math.round(v + t * (b[i] - v))).join(',')})`;
-}
-
-function estiloMunicipio(feature) {
-    const f = filtros();
-    const r = resumen(f.anio, feature.properties.codigo);
-    const valor = regionalActiva(f) ? datos.deteccion_regional.resumen[feature.properties.codigo]?.superficie_m2 ?? 0 :
-        f.metrica === 'con_mascara' && r?.superficie_m2 == null ? null : r?.[f.metrica];
-    return { color: f.municipio === feature.properties.codigo ? '#142d39' : '#7d9691',
-        weight: f.municipio === feature.properties.codigo ? 2.8 : .7,
-        fillColor: color(valor), fillOpacity: mapa?.getZoom() >= 15 ? .05 : .74 };
-}
-
-function verFicha() {
-    if (regionalActiva()) {
-        elemento('detalle').innerHTML = '<p>Acerca el mapa y pulsa un punto naranja para ver su detección.</p>';
-        return;
-    }
-    const c = candidatosPorId.get(seleccion);
-    if (!c) {
-        elemento('detalle').innerHTML = '<p>Selecciona un punto para ver el detalle por campaña.</p>';
-        return;
-    }
-    const filas = observaciones.get(c.id_instalacion);
-    const periodo = c.estado_periodo === 'acotado' ? `${c.instalacion_desde} < aparición ≤ ${c.instalacion_hasta}` :
-        c.estado_periodo === 'sin_ausencia_previa' ? `Presencia en ${c.instalacion_hasta}; inicio desconocido` : etiquetas[c.estado_periodo];
-    const idsEdificio = (c.edificios || '').split(';').filter(Boolean);
-    const idsParcela = (c.parcelas || '').split(';').filter(Boolean);
-    const tipo = c.instalacion_confirmada ? 'Instalación confirmada' : 'Agrupación propuesta';
-    const referencias = datos.contexto.parcelas_2023.features.filter(f => idsParcela.includes(f.properties.id_parcela))
-        .map(f => f.properties.referencia_catastral).filter(Boolean);
-    elemento('detalle').innerHTML = `<p class="identificador">${texto(c.id_instalacion)}</p>` +
-        `<span class="etiqueta">${tipo} · ${texto(etiquetas[c.revision] || c.revision)}</span>` +
-        `<p><strong>${texto(nombres[c.codigo])}</strong><br>${texto(c.uso)}</p>` +
-        `<p>${texto(periodo)}${c.ausencia_posterior ? '<br>Hay ausencia posterior: revisar continuidad.' : ''}</p>` +
-        '<table><thead><tr><th>Año / estado</th><th>m² horizontales</th></tr></thead><tbody>' +
-        datos.anios.map(anio => {
-            const o = filas[anio];
-            const manual = o.superficie_horizontal_anotada_m2;
-            const area = manual ?? o.superficie_horizontal_modelo_m2;
-            const fuente = manual != null ? (manual === 0 ? 'ausencia' : 'manual') : area != null ? 'modelo' : '';
-            return `<tr><td><strong>${anio}</strong><br>${texto(etiquetas[o.estado])}` +
-                `${o.conflicto ? '<br>⚠ Conflicto' : ''}</td><td>${numero(area, 1)}<br>${fuente}` +
-                `${manual != null && !o.superficie_comparable ? '<br>no comparable' : ''}</td></tr>`;
-        }).join('') + '</tbody></table>' +
-        `<p>${idsEdificio.length ? `${idsEdificio.length} unidad(es) edificada(s) de referencia` : 'Sin edificio atribuible; puede ser exterior o estar sin resolver'} · ${idsParcela.length} parcela(s)</p>` +
-        `<details><summary>Identificadores del contexto</summary><p class="identificador">${texto(idsEdificio.join(' · '))}<br>${texto(idsParcela.join(' · '))}<br>RC: ${texto(referencias.join(' · '))}</p></details>`;
-}
-
-function verDeteccion(p) {
-    elemento('detalle').innerHTML = `<p><strong>${numero(p.superficie_m2, 2)} m² horizontales</strong></p>` +
-        `<p class="identificador">${texto(p.id_panel)}</p>`;
+function punto(coordenadas, color, capa, texto, activar) {
+  const marcador = L.circleMarker(coordenadas, {pane: "puntos", radius: 4, color: "#112e40",
+    weight: 1.15, fillColor: color, fillOpacity: .95, bubblingMouseEvents: false});
+  marcador.bindTooltip(etiqueta("span", texto)).on("click", activar).addTo(capa);
 }
 
 function dibujarDetalle() {
-    if (!mapa) return;
-    const f = filtros();
-    if (regionalActiva(f)) {
-        puntos.clearLayers();
-        contexto.clearLayers();
-        if (mapa.getZoom() >= 12) {
-            const cerca = mapa.getBounds().pad(.1);
-            for (const { properties: p } of datos.deteccion_regional.mascaras.features) {
-                if (!cerca.contains([p.lat, p.lon])) continue;
-                L.circleMarker([p.lat, p.lon], { radius: 4, color: '#b16e00', fillColor: '#f8b928',
-                    weight: 1.5, fillOpacity: .85 }).on('click', () => {
-                    mapa.setView([p.lat, p.lon], Math.max(19, mapa.getZoom()));
-                    verDeteccion(p);
-                }).addTo(puntos);
-            }
+  puntosMapa.clearLayers();
+  marcosMapa.clearLayers();
+  mascarasMapa.clearLayers();
+  const zoom = mapa.getZoom();
+  const alrededor = mapa.getBounds().pad(.12);
+  const verMascaras = salida("ver-mascaras").checked;
+  const verPuntos = salida("ver-puntos").checked;
+  if (campania() === oficial) {
+    if (zoom >= 12 && (verPuntos || verMascaras)) {
+      const formas = [];
+      for (const [i, coord] of DATOS.puntos.entries()) {
+        if (!alrededor.contains(coord)) continue;
+        const f = detecciones[i];
+        const p = f.properties;
+        if (municipal() && municipal() !== p.codigo) continue;
+        if (verMascaras && zoom >= 16) formas.push(f);
+        if (verPuntos && (zoom < 16 || !verMascaras)) {
+          punto(coord, coloresFuente.modelo, puntosMapa, "U-Net · " + numero.format(p.area_m2) + " m²",
+                () => seleccionar("modelo", p.id_deteccion));
         }
-        if (mapa.getZoom() < 16) {
-            mascaras.clearLayers();
-        } else if (!mascarasRegionales || !mascaras.hasLayer(mascarasRegionales)) {
-            mascarasRegionales ??= L.geoJSON(datos.deteccion_regional.mascaras, {
-                style: { color: '#f8b928', weight: 1.5, fillOpacity: .3 },
-                onEachFeature: (feature, capa) => capa.on('click', () => verDeteccion(feature.properties)),
-            });
-            mascaras.addLayer(mascarasRegionales);
-        }
-        return;
+      }
+      L.geoJSON(formas, {pane: "mascaras", bubblingMouseEvents: false,
+        style: {color: coloresFuente.modelo, weight: 1.6, fillOpacity: .36},
+        onEachFeature: (f, capa) => capa.on("click", () => seleccionar("modelo", f.properties.id_deteccion, false))
+      }).addTo(mascarasMapa);
     }
-    const elegidos = candidatosFiltrados();
-    const ids = new Set(elegidos.map(c => c.id_instalacion));
-    puntos.clearLayers();
-    if (mapa.getZoom() >= 12) {
-        for (const c of elegidos) {
-            const o = observaciones.get(c.id_instalacion)[f.anio];
-            const positivo = o.superficie_horizontal_anotada_m2 > 0 || o.superficie_horizontal_modelo_m2 > 0;
-            L.circleMarker([c.lat, c.lon], { radius: c.id_instalacion === seleccion ? 7 : 4,
-                color: positivo ? (o.superficie_horizontal_modelo_m2 > 0 ? '#b16e00' : '#1666aa') : '#748587',
-                weight: 1.5, fillOpacity: positivo ? .85 : .1 })
-                .bindTooltip(`${texto(c.id_instalacion)} · ${texto(etiquetas[o.estado])}`)
-                .on('click', () => elegirCandidato(c.id_instalacion)).addTo(puntos);
-        }
+  } else {
+    const datos = DATOS.historico[campania()];
+    const visible = id => (!municipal() || DATOS.muestras[id].codigo === municipal()) &&
+      limitesMuestra.get(id).intersects(alrededor);
+    if (datos && verPuntos && (zoom < 16 || !salida("ver-ventanas").checked)) {
+      for (const f of datos.ventanas.features) {
+        const {id, estado} = f.properties;
+        if (visible(id)) punto(DATOS.muestras[id].centro, coloresFuente[estado], puntosMapa, fuentes[estado],
+                              () => seleccionar("manual", id));
+      }
     }
-    mascaras.clearLayers();
-    const cerca = mapa.getBounds().pad(.1);
-    for (const feature of datos.paneles.features) {
-        const p = feature.properties;
-        if (p.anio !== Number(f.anio) || !ids.has(p.id_instalacion)) continue;
-        if (p.id_instalacion !== seleccion && mapa.getZoom() < 16) continue;
-        const c = candidatosPorId.get(p.id_instalacion);
-        if (p.id_instalacion !== seleccion && !cerca.contains([c.lat, c.lon])) continue;
-        L.geoJSON(feature, { style: { color: p.fuente_geometria === 'labelme' ? '#1974c9' : '#f8b928',
-            weight: p.id_instalacion === seleccion ? 3 : 1.5, fillOpacity: .3 } })
-            .bindTooltip(`${texto(p.atribucion)} · ${texto(p.fuente_geometria)}`)
-            .on('click', () => elegirCandidato(p.id_instalacion)).addTo(mascaras);
+    if (datos && zoom >= 15 && salida("ver-ventanas").checked) {
+      L.geoJSON(datos.ventanas, {filter: f => visible(f.properties.id), pane: "contexto", bubblingMouseEvents: false,
+        style: f => ({color: coloresFuente[f.properties.estado], weight: 1.4, dashArray: "5 4", fillOpacity: .05}),
+        onEachFeature: (f, capa) => capa.bindTooltip(fuentes[f.properties.estado]).on("click",
+          () => seleccionar("manual", f.properties.id, false))
+      }).addTo(marcosMapa);
     }
-    contexto.clearLayers();
-    const c = candidatosPorId.get(seleccion);
-    if (c) {
-        for (const [capa, columna, ids] of [
-            ['edificios_2023', 'id_edificio', (c.edificios || '').split(';')],
-            ['parcelas_2023', 'id_parcela', (c.parcelas || '').split(';')],
-        ]) {
-            L.geoJSON(datos.contexto[capa], {
-                filter: feature => ids.includes(feature.properties[columna]),
-                style: { color: '#ae65bc', weight: 2, fillOpacity: 0, dashArray: capa === 'parcelas_2023' ? '6 5' : null },
-                onEachFeature: (feature, capa) => capa.bindTooltip(texto(feature.properties.referencia_catastral || feature.properties[columna])),
-            }).addTo(contexto);
-        }
+    if (datos && zoom >= 16 && verMascaras) {
+      L.geoJSON(datos.mascaras, {filter: f => visible(f.properties.id), pane: "mascaras", bubblingMouseEvents: false,
+        style: {color: coloresFuente.positiva, weight: 1.6, fillOpacity: .4},
+        onEachFeature: (f, capa) => capa.on("click", () => seleccionar("manual", f.properties.id, false))
+      }).addTo(mascarasMapa);
     }
+  }
+  dibujarContexto();
 }
 
-function elegirCandidato(id) {
-    seleccion = id;
-    verFicha();
-    const c = candidatosPorId.get(id);
-    if (mapa) mapa.setView([c.lat, c.lon], Math.max(19, mapa.getZoom()));
-    dibujarDetalle();
+function svgMascara(dato) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${dato.ancho} ${dato.alto}`);
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("mascara-recorte", dato.estado);
+  const forma = dato.mascara;
+  const poligonos = forma.type === "Polygon" ? [forma.coordinates] :
+    forma.type === "MultiPolygon" ? forma.coordinates : [];
+  for (const poligono of poligonos) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", poligono.map(anillo => "M" + anillo.map(par => par.join(",")).join("L") + "Z").join(" "));
+    path.setAttribute("fill-rule", "evenodd");
+    svg.append(path);
+  }
+  return svg;
 }
 
-function actualizar() {
-    const regional = regionalActiva();
-    for (const id of ['uso', 'revision', 'metrica']) {
-        elemento(id).disabled = regional;
-    }
-    if (regional) elemento('metrica').value = 'superficie_m2';
-    elemento('nota-ficha').hidden = regional;
-    elemento('analisis-historico').hidden = regional;
-    elemento('analisis-regional').hidden = !regional;
-    document.querySelector('.bloque-energia').hidden = regional || !datos.energia;
-    if (seleccion && !candidatosFiltrados().some(c => c.id_instalacion === seleccion)) seleccion = null;
-    actualizarTotales();
-    if (!regional) {
-        actualizarEnergia();
-        actualizarGraficos();
-        pagina = 0;
-        actualizarInstalaciones();
-    }
-    verFicha();
-    const f = filtros();
-    const maximo = maximoEscala();
-    limiteEscala = maximo;
-    elemento('leyenda-titulo').textContent = {
-        superficie_m2: regional ? 'Superficie horizontal detectada · m²' : 'Superficie horizontal observada · m²',
-        con_mascara: 'Agrupaciones con paneles',
-        produccion_central_mwh: 'Producción estimada del inventario · MWh/año',
-    }[f.metrica];
-    elemento('leyenda-cero').textContent = regional ? 'Sin detecciones' : 'Ausencia observada';
-    elemento('leyenda-escala').hidden = regional;
-    elemento('escala').innerHTML = [0, .25, 1].map(t => `<span>${numero(maximo * t)}</span>`).join('');
-    if (!mapa) return;
-    municipios.setStyle(estiloMunicipio);
-    ortofoto.setUrl(urlOrtofoto(f.anio));
-    dibujarDetalle();
-}
-
-function crearMapa() {
-    mapa = L.map('mapa', { preferCanvas: true, maxZoom: 22 }).setView([43.20, -4.04], 9);
-    const sinFondo = L.layerGroup().addTo(mapa);
-    const calles = L.tileLayer('https://tms-ign-base.idee.es/1.0.0/IGNBaseTodo/{z}/{x}/{-y}.jpeg', {
-        maxNativeZoom: 19, maxZoom: 22,
-        attribution: '<a href="https://www.ign.es">© Instituto Geográfico Nacional</a>' });
-    ortofoto = L.tileLayer('', { maxNativeZoom: 19, maxZoom: 22,
-        attribution: 'Ortofoto de la campaña · Gobierno de Cantabria / IGN-CNIG' });
-    municipios = L.geoJSON(datos.municipios, {
-        style: estiloMunicipio,
-        onEachFeature: (feature, capa) => {
-            capa.bindTooltip(() => {
-                if (regionalActiva()) {
-                    const r = datos.deteccion_regional.resumen[feature.properties.codigo];
-                    return `<strong>${texto(feature.properties.municipio)}</strong><br>` +
-                        `${numero(r?.superficie_m2 ?? 0, 1)} m² detectados<br>${numero(r?.detecciones ?? 0)} polígonos`;
-                }
-                const r = resumen(filtros().anio, feature.properties.codigo);
-                return `<strong>${texto(feature.properties.municipio)}</strong><br>` +
-                    `${numero(r?.superficie_m2, 1)} m² observados<br>${numero(r?.con_mascara ?? 0)} agrupaciones con paneles`;
-            });
-            capa.on('click', () => {
-                elemento('municipio').value = feature.properties.codigo;
-                elemento('municipio').dispatchEvent(new Event('change'));
-            });
-        },
-    }).addTo(mapa);
-    puntos = L.layerGroup().addTo(mapa);
-    contexto = L.layerGroup().addTo(mapa);
-    mascaras = L.layerGroup().addTo(mapa);
-    L.control.layers({ 'Sin fondo · sin conexión': sinFondo,
-        'Mapa de calles · Internet': calles, 'Ortofoto de la campaña · Internet': ortofoto },
-        { 'Máscaras': mascaras, 'Edificio y parcela · 2023': contexto }, { collapsed: false }).addTo(mapa);
-    mapa.on('moveend', () => { municipios.setStyle(estiloMunicipio); dibujarDetalle(); });
-}
-
-opciones('anio', datos.anios.map(a => [a, a]), String(datos.anios.at(-1)));
-const intervalos = [];
-for (let i = 0; i < datos.comparables.length; i++) {
-    for (let j = i + 1; j < datos.comparables.length; j++) {
-        const antes = datos.comparables[i], despues = datos.comparables[j];
-        intervalos.push([`${antes},${despues}`, `${antes} → ${despues}`]);
-    }
-}
-opciones('intervalo', intervalos, intervalos[0]?.[0] || '');
-elemento('intervalo').disabled = !intervalos.length;
-elemento('muestra').disabled = !datos.comparables.length;
-opciones('municipio', [['*', 'Todo el inventario'], ...Object.entries(nombres).sort((a, b) => a[1].localeCompare(b[1], 'es'))], '*');
-opciones('uso', [['*', 'Todos los usos'], ...[...new Set(datos.candidatos.map(c => c.uso))].sort().map(u => [u, u])], '*');
-opciones('revision', [['*', 'Todas las atribuciones'], ...[...new Set(datos.candidatos.map(c => c.revision))].sort().map(r => [r, etiquetas[r] || r])], '*');
-for (const id of ['inventario', 'muestra']) {
-    elemento(id).addEventListener('click', () => {
-        modo = id;
-        for (const boton of ['inventario', 'muestra']) elemento(boton).classList.toggle('activo', boton === modo);
-        const anio = Number(elemento('anio').value);
-        const anios = modo === 'muestra' ? datos.comparables : datos.anios;
-        opciones('anio', anios.map(a => [a, a]), String(anios.includes(anio) ? anio : anios.at(-1)));
-        actualizar();
+function mostrarRecortes(muestra) {
+  salida("comparar").hidden = !muestra;
+  const recortes = salida("recortes");
+  recortes.replaceChildren();
+  if (!muestra) return;
+  for (const anio of DATOS.campanias) {
+    const dato = muestra.anios[anio];
+    const caja = etiqueta("article", "", "recorte");
+    const boton = etiqueta("button", String(anio), "enlace-municipio");
+    boton.type = "button";
+    boton.title = `Ver la ortofoto de ${anio} en el mapa`;
+    boton.addEventListener("click", () => {
+      salida("anio").value = anio;
+      salida("fondo").value = "ortofoto";
+      actualizar();
+      salida("visor").scrollIntoView();
     });
+    caja.append(boton);
+    const marco = etiqueta("div", "", "foto-recorte");
+    const img = document.createElement("img");
+    img.src = urlRecorte(anio, muestra.limites);
+    img.alt = `Ortofoto pública de ${muestra.municipio}, ${anio}`;
+    img.addEventListener("error", () => {
+      img.replaceWith(etiqueta("p", "Ortofoto en línea no disponible", "ortofoto-no-disponible"));
+    });
+    marco.append(img);
+    if (dato) marco.append(svgMascara(dato));
+    caja.append(marco);
+    const estado = !dato ? "Sin revisión manual" :
+      dato.estado === "modelo" && !dato.area ? "Sin máscara U-Net en el recorte" : fuentes[dato.estado];
+    caja.append(etiqueta("p", estado + (dato?.area ? " · " + numero.format(dato.area) + " m² en el recorte" : ""), "nota"));
+    recortes.append(caja);
+  }
 }
-for (const id of ['anio', 'uso', 'revision', 'metrica', 'intervalo']) elemento(id).addEventListener('change', actualizar);
-elemento('municipio').addEventListener('change', () => {
-    actualizar();
-    if (!mapa) return;
-    const codigo = elemento('municipio').value;
-    const capa = municipios.getLayers().find(c => c.feature.properties.codigo === codigo);
-    if (capa) mapa.fitBounds(capa.getBounds(), { padding: [15, 15] });
-    else if (codigo === '*') mapa.fitBounds(municipios.getBounds());
-    else {
-        const ubicaciones = candidatosFiltrados().map(c => [c.lat, c.lon]);
-        if (ubicaciones.length) mapa.fitBounds(ubicaciones, { maxZoom: 17, padding: [25, 25] });
+
+function mostrarFicha() {
+  const ficha = salida("ficha");
+  ficha.replaceChildren();
+  salida("cerrar-ficha").hidden = !seleccion;
+  if (!seleccion) {
+    ficha.append(etiqueta("p", "Selecciona un punto, una máscara o un registro. La ficha permite comparar el mismo recorte en varios vuelos."));
+    mostrarRecortes(null);
+    return;
+  }
+  if (seleccion.tipo === "manual") {
+    const muestra = DATOS.muestras[seleccion.id];
+    ficha.append(etiqueta("h4", muestra.municipio), etiqueta("p", seleccion.id, "identificador"));
+    const lista = document.createElement("ul");
+    for (const anio of DATOS.campanias) {
+      const dato = muestra.anios[anio];
+      const texto = !dato ? "Sin revisión registrada" :
+        anio === oficial && !dato.area ? "Sin máscara U-Net en el recorte" : fuentes[dato.estado];
+      lista.append(etiqueta("li", anio + " · " + texto));
     }
-});
-elemento('cerrar').addEventListener('click', () => { seleccion = null; verFicha(); dibujarDetalle(); });
-for (const vista of vistas) {
-    elemento(`tab-${vista}`).addEventListener('click', () => cambiarVista(vista));
+    ficha.append(lista, etiqueta("p", "Un positivo acredita presencia en el vuelo. Una ausencia anotada se refiere al recorte revisado.", "nota"));
+    const salto = etiqueta("a", "Comparar imágenes y máscaras");
+    salto.href = "#comparar";
+    ficha.append(salto);
+    mostrarRecortes(muestra);
+    return;
+  }
+  const i = porId.get(seleccion.id);
+  const p = detecciones[i].properties;
+  ficha.append(etiqueta("h4", nombres.get(p.codigo)?.municipio || "Cantabria"),
+    etiqueta("p", p.id_deteccion, "identificador"), etiqueta("p", numero.format(p.area_m2) + " m² de máscara U-Net"));
+  if (p.potencia_kwp != null) {
+    ficha.append(etiqueta("p", numero.format(p.potencia_kwp) + " kWp de referencia · " +
+      numero.format(p.produccion_kwh) + " kWh/año de climatología."));
+  }
+  if (p.area_evidencia_previa_m2 != null) {
+    ficha.append(etiqueta("p", numero.format(p.area_evidencia_previa_m2) + " m² con evidencia positiva anterior.", "nota"));
+  }
+  const usos = usoPorDeteccion.get(p.id_deteccion) || [];
+  if (usaContexto) {
+    const ids = contexto.parcelas?.relaciones[p.id_deteccion] || [];
+    const referencias = [...new Set(ids.map(id => contexto.parcelas.entidades.get(id).properties.referencia_catastral || id))];
+    ficha.append(etiqueta("p", usos.join(" · ") || "Sin uso cartográfico asociado", "nota"));
+    if (referencias.length) ficha.append(etiqueta("p", "Parcela: " + referencias.join(", "), "identificador"));
+  }
+  const recorte = [...limitesMuestra].find(([, caja]) => caja.contains(DATOS.puntos[i]));
+  if (recorte) {
+    const boton = etiqueta("button", "Abrir comparación histórica");
+    boton.type = "button";
+    boton.addEventListener("click", () => seleccionar("manual", recorte[0], false));
+    ficha.append(boton);
+  }
+  mostrarRecortes(null);
 }
-elemento('buscar-instalacion').addEventListener('input', () => { pagina = 0; actualizarTabla(); });
-elemento('pagina-anterior').addEventListener('click', () => { pagina--; actualizarTabla(); });
-elemento('pagina-siguiente').addEventListener('click', () => { pagina++; actualizarTabla(); });
-elemento('descargar-instalaciones').addEventListener('click', descargarInstalaciones);
-elemento('descargar-resumen').addEventListener('click', () => descargarResumen());
-elemento('descargar-energia').addEventListener('click', () => descargarResumen(true));
-elemento('tabla-instalaciones').addEventListener('click', evento => {
-    const boton = evento.target.closest('[data-instalacion]');
-    if (!boton) return;
-    cambiarVista('resumen');
-    elegirCandidato(boton.dataset.instalacion);
+
+function seleccionar(tipo, id, acercar = true) {
+  seleccion = {tipo, id};
+  if (acercar) {
+    const posicion = tipo === "manual" ? DATOS.muestras[id].centro : DATOS.puntos[porId.get(id)];
+    mapa.setView(posicion, Math.max(19, mapa.getZoom()), {animate: false});
+  }
+  mostrarFicha();
+  dibujarContexto();
+}
+
+function seleccionarMunicipio(codigo) {
+  salida("municipio").value = codigo;
+  seleccion = null;
+  if (codigo && municipioCapa.has(codigo)) {
+    mapa.fitBounds(municipioCapa.get(codigo).getBounds(), {padding: [16, 16], maxZoom: 14, animate: false});
+  } else if (limitesRegion.isValid()) {
+    mapa.fitBounds(limitesRegion, {padding: [12, 12], animate: false});
+  }
+  mensual(nombres.get(codigo) || null);
+  actualizar(true);
+}
+
+function registros() {
+  const anio = campania();
+  const codigo = municipal();
+  const busqueda = normalizar(salida("buscar-registro").value.trim());
+  const acepta = (id, municipio) => normalizar(id + " " + municipio).includes(busqueda);
+  if (anio === oficial) {
+    const uso = salida("uso-registro").value;
+    return detecciones.flatMap(({properties: p}) => {
+      const nombre = nombres.get(p.codigo)?.municipio || "Sin municipio asignado";
+      const usos = usoPorDeteccion.get(p.id_deteccion) || [];
+      if ((codigo && codigo !== p.codigo) || !acepta(p.id_deteccion, nombre) ||
+          (uso === "sin-uso" && usos.length) || (uso && uso !== "sin-uso" && !usos.includes(uso))) return [];
+      return [{id: p.id_deteccion, nombre, tipo: "modelo", detalle: usos.join(" · ") || "Segmentación U-Net", area: p.area_m2}];
+    });
+  }
+  const filtro = salida("estado-registro").value;
+  const comunes = salida("solo-comunes").checked;
+  return muestras.flatMap(([id, muestra]) => {
+    const dato = muestra.anios[anio];
+    if (!dato || (codigo && codigo !== muestra.codigo) || !acepta(id, muestra.municipio) ||
+        (filtro && dato.estado !== filtro) ||
+        (comunes && !DATOS.campanias.slice(0, -1).every(a => muestra.anios[a]))) return [];
+    return [{id, nombre: muestra.municipio, tipo: "manual", detalle: fuentes[dato.estado], estado: dato.estado, area: dato.area}];
+  });
+}
+
+function compararRegistros() {
+  const intervalo = salida("intervalo-manual").value.split(",");
+  const casos = {"positiva,positiva": ["Paneles en ambos", 0], "ausente,positiva": ["Ausencia → paneles", 0],
+    "positiva,ausente": ["Paneles → ausencia", 0], "ausente,ausente": ["Ausencia en ambos", 0]};
+  const codigo = municipal();
+  const texto = normalizar(salida("buscar-registro").value.trim());
+  for (const [id, muestra] of muestras) {
+    if ((codigo && muestra.codigo !== codigo) || !normalizar(id + " " + muestra.municipio).includes(texto)) continue;
+    if (salida("solo-comunes").checked && !DATOS.campanias.slice(0, -1).every(a => muestra.anios[a])) continue;
+    const estados = intervalo.map(a => muestra.anios[a]?.estado).join(",");
+    if (casos[estados]) casos[estados][1]++;
+  }
+  const caja = salida("comparacion-observada");
+  caja.replaceChildren();
+  for (const [nombre, n] of Object.values(casos)) {
+    const item = etiqueta("div", "", "metrica");
+    item.append(etiqueta("strong", entero.format(n)), nombre);
+    caja.append(item);
+  }
+}
+
+function mostrarRegistros(recalcular = true) {
+  if (recalcular) {
+    pagina = 0;
+    seleccionFiltrada = registros().sort((a, b) => b.area - a.area || a.id.localeCompare(b.id));
+  }
+  salida("registros").replaceChildren();
+  const inicio = pagina * porPagina;
+  for (const r of seleccionFiltrada.slice(inicio, inicio + porPagina)) {
+    const tr = fila("registros", ["", r.detalle, numero.format(r.area)]);
+    const boton = etiqueta("button", r.nombre, "enlace-municipio");
+    boton.type = "button";
+    boton.addEventListener("click", () => {
+      seleccionar(r.tipo, r.id);
+      salida("visor").scrollIntoView();
+    });
+    tr.cells[0].append(boton, etiqueta("small", r.id, "identificador"));
+  }
+  const n = seleccionFiltrada.length;
+  salida("paginas").textContent = n ? `${entero.format(inicio + 1)}–${entero.format(Math.min(inicio + porPagina, n))} de ${entero.format(n)}` : "Sin registros para esta selección";
+  salida("pagina-anterior").disabled = pagina === 0;
+  salida("pagina-siguiente").disabled = inicio + porPagina >= n;
+  salida("exportar-registros").disabled = !n;
+  const oficialActivo = campania() === oficial;
+  if (oficialActivo) {
+    const grupos = [0, 0, 0, 0];
+    for (const r of seleccionFiltrada) grupos[r.area < 5 ? 0 : r.area < 20 ? 1 : r.area < 100 ? 2 : 3]++;
+    salida("desglose").textContent = "Tamaño de los componentes en la selección · " +
+      ["< 5", "5 a < 20", "20 a < 100", "≥ 100"].map((nombre, i) => nombre + " m²: " + entero.format(grupos[i])).join(" · ");
+  } else {
+    const positivos = seleccionFiltrada.filter(r => r.estado === "positiva").length;
+    salida("desglose").textContent = entero.format(positivos) + " recortes positivos y " +
+      entero.format(n - positivos) + " con ausencia anotada en la selección.";
+    compararRegistros();
+  }
+}
+
+function descargarSeleccion() {
+  const filas = [["campania", "id", "municipio", "fuente", "observacion_o_uso", "area_mascara_m2"],
+    ...seleccionFiltrada.map(r => [campania(), r.id, r.nombre, r.tipo === "modelo" ? "U-Net" : "LabelMe", r.detalle, r.area])];
+  const csv = filas.map(r => r.map(v => '"' + String(v).replaceAll('"', '""') + '"').join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\ufeff", csv], {type: "text/csv;charset=utf-8"}));
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = `registros_${campania()}.csv`;
+  enlace.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function actualizarTotalesCampania(anio) {
+  const id = "resumen-campania";
+  salida(id).replaceChildren();
+  if (anio === oficial) {
+    metrica("Superficie horizontal detectada", numero.format(t.area_horizontal_m2 / 1e4) + " ha", id);
+    metrica("Cobertura procesada", numero.format(t.cobertura_procesada_m2 / 1e6) + " km²", id);
+    metrica("Potencia DC de referencia", numero.format(t.potencia_kwp / 1e3) + " MWp", id);
+    metrica("Producción climatológica", numero.format(t.produccion_kwh / 1e6) + " GWh/año", id);
+    return;
+  }
+  const resumen = DATOS.totales_observados[anio];
+  if (!resumen) return;
+  metrica("Superficie horizontal anotada", numero.format(resumen.area_m2 / 1e4) + " ha", id);
+  metrica("Cobertura de los recortes", numero.format(resumen.cobertura_m2 / 1e6) + " km²", id);
+  metrica("Recortes con paneles", entero.format(resumen.positivos) + " de " + entero.format(resumen.recortes), id);
+  metrica("Recortes con ausencia anotada", entero.format(resumen.recortes - resumen.positivos), id);
+}
+
+function actualizar(centrado = false) {
+  const anio = campania();
+  const regional = anio === oficial;
+  salida("indicador").disabled = !regional;
+  salida("filtro-observacion").hidden = regional;
+  salida("comparacion-manual").hidden = regional || !DATOS.historico[anio];
+  salida("filtro-comun").hidden = regional;
+  salida("filtro-uso").hidden = !regional || !contexto.edificios;
+  salida("ver-contexto").disabled = !usaContexto;
+  salida("ver-ventanas").disabled = regional;
+  salida("escala").hidden = !regional;
+  leyenda();
+  salida("alcance").textContent = regional
+    ? (t.alcance === "prueba" ? "2023 · Área de prueba segmentada con U-Net." : "2023 · Total de la zona procesada con U-Net. El municipio filtra el mapa y los registros.")
+    : DATOS.historico[anio] ? `${anio} · Total de la muestra manual de esta campaña. La revisión cubre únicamente los recortes. Las campañas históricas carecen de un total regional y de un cálculo de potencia o energía.`
+      : `${anio} · Ortofoto disponible en línea. Esta publicación no incluye las anotaciones de la campaña.`;
+  actualizarTotalesCampania(anio);
+  salida("leyenda").textContent = regional
+    ? "Ámbar: U-Net. Los puntos aparecen desde zoom 12 y las máscaras desde 16. El borde violeta muestra el contexto cartográfico asociado."
+    : "Azul: paneles anotados. Gris: ausencia anotada. Marco discontinuo: recorte revisado. Amplía para ver las máscaras y abre un recorte para comparar vuelos.";
+  if (!regional && seleccion?.tipo === "modelo") seleccion = null;
+  actualizarFondo();
+  municipios.setStyle(estilo);
+  dibujarDetalle();
+  mostrarFicha();
+  mostrarRegistros();
+  if (!centrado) mensual(nombres.get(municipal()) || null);
+}
+
+opcionesTemporales();
+for (let mes = 1; mes <= 12; mes++) salida("mes-horario").add(new Option(nombreMes(mes), mes));
+salida("mes-horario").value = 7;
+salida("mes-horario").addEventListener("change", () => dibujarPerfil(nombres.get(municipal()) || null));
+if (limitesRegion.isValid()) mapa.fitBounds(limitesRegion, {padding: [12, 12]});
+if (t.alcance === "prueba" && DATOS.puntos.length) mapa.fitBounds(DATOS.puntos, {maxZoom: 17});
+mapa.on("moveend", () => { municipios.setStyle(estilo); dibujarDetalle(); });
+salida("anio").addEventListener("change", () => actualizar());
+salida("municipio").addEventListener("change", () => seleccionarMunicipio(municipal()));
+salida("vista-regional").addEventListener("click", () => seleccionarMunicipio(""));
+salida("fondo").addEventListener("change", () => { actualizarFondo(); municipios.setStyle(estilo); });
+salida("indicador").addEventListener("change", () => { municipios.setStyle(estilo); tablaMunicipios(); leyenda(); });
+salida("filtro").addEventListener("input", tablaMunicipios);
+for (const id of ["ver-mascaras", "ver-puntos", "ver-ventanas", "ver-contexto"]) {
+  salida(id).addEventListener("change", dibujarDetalle);
+}
+salida("cerrar-ficha").addEventListener("click", () => { seleccion = null; mostrarFicha(); dibujarContexto(); });
+salida("mascaras-recorte").addEventListener("change", () => {
+  salida("recortes").classList.toggle("ocultar-mascaras", !salida("mascaras-recorte").checked);
 });
-crearMapa();
-mostrarSupuestosEnergia();
+for (const id of ["estado-registro", "uso-registro", "solo-comunes"]) {
+  salida(id).addEventListener("change", () => mostrarRegistros());
+}
+salida("buscar-registro").addEventListener("input", () => mostrarRegistros());
+salida("intervalo-manual").addEventListener("change", compararRegistros);
+salida("pagina-anterior").addEventListener("click", () => { pagina--; mostrarRegistros(false); });
+salida("pagina-siguiente").addEventListener("click", () => { pagina++; mostrarRegistros(false); });
+salida("exportar-registros").addEventListener("click", descargarSeleccion);
+
+tablaMunicipios();
+leyenda();
 actualizar();

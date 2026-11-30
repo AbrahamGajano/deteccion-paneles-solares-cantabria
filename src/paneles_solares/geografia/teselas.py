@@ -1,4 +1,4 @@
-"""Crea el índice PNOA de todo el territorio, incluidas zonas sin edificios."""
+﻿"""Crea el índice PNOA de todo el territorio, incluidas zonas sin edificios."""
 
 import argparse
 import json
@@ -10,6 +10,7 @@ import pandas as pd
 import rasterio
 from shapely import area, box, intersection, union_all
 
+from paneles_solares.geografia.ortofotos import rejilla_tesela
 from paneles_solares.rutas import (
     EDIFICIOS_CATASTRO,
     INDICE_TESELAS,
@@ -19,22 +20,22 @@ from paneles_solares.rutas import (
     ruta_proyecto,
 )
 
-TAM_TES = 512
 
 
 def obtener_teselas(tif, edificios, territorio=None) -> pd.DataFrame:
-    """Describe ventanas de 512 píxeles sin descartarlas por ausencia de edificios."""
-    if edificios.crs != tif.crs or not np.allclose(tif.res, (0.15, 0.15)):
-        raise ValueError(f"Se espera EPSG:25830 y 0,15 m: {tif.name}")
+    """Describe ventanas de unos 76,8 m sin descartarlas por ausencia de edificios."""
+    if edificios.crs != tif.crs:
+        raise ValueError(f"Se espera EPSG:25830: {tif.name}")
 
+    tam = rejilla_tesela(tif)
     filas, columnas = np.meshgrid(
-        np.arange(0, tif.height, TAM_TES),
-        np.arange(0, tif.width, TAM_TES),
+        np.arange(0, tif.height, tam),
+        np.arange(0, tif.width, tam),
         indexing="ij",
     )
     tabla = pd.DataFrame({"fila": filas.ravel(), "columna": columnas.ravel()})
-    tabla["ancho"] = np.minimum(TAM_TES, tif.width - tabla.columna)
-    tabla["alto"] = np.minimum(TAM_TES, tif.height - tabla.fila)
+    tabla["ancho"] = np.minimum(tam, tif.width - tabla.columna)
+    tabla["alto"] = np.minimum(tam, tif.height - tabla.fila)
 
     transformacion = tif.transform
     xmin = transformacion.c + tabla.columna * transformacion.a
@@ -142,4 +143,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

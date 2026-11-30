@@ -1,0 +1,2 @@
+# El HTML generado incorpora datos comprimidos en una línea. El código se revisa en las plantillas.
+docs/panel_indicadores.html -text -diff

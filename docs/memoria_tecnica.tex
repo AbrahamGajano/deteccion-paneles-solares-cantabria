@@ -1,9 +1,9 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage[a4paper,margin=2.1cm]{geometry}
 \usepackage{amsmath,amssymb}
-\usepackage{booktabs}
+\usepackage{booktabs,graphicx}
 \usepackage[hidelinks]{hyperref}
 
 \setlength{\parindent}{0pt}
@@ -11,6 +11,7 @@
 \renewcommand{\contentsname}{Índice}
 \renewcommand{\refname}{Fuentes}
 \renewcommand{\tablename}{Tabla}
+\renewcommand{\figurename}{Figura}
 \urlstyle{same}
 \raggedbottom
 
@@ -19,6 +20,7 @@
 \date{Noviembre de 2026}
 
 \begin{document}
+\input{resultados_2023.tex}
 \maketitle
 
 El procedimiento combina ortofotos para localizar superficies fotovoltaicas, vuelos anteriores para acotar su aparición y LiDAR para estimar su geometría. La superficie, la geometría y una referencia de producción de PVGIS permiten calcular escenarios anuales y curvas horarias. Se conservan las fuentes y los supuestos para poder repetir cada etapa.
@@ -29,17 +31,13 @@ El procedimiento combina ortofotos para localizar superficies fotovoltaicas, vue
 
 \subsection{Fuentes de datos}
 
-La referencia principal son los TIFF RGB del PNOA de 2023 a 0,15 m por píxel, en EPSG:25830. Para el seguimiento se usan ortofotos de 2014, 2017 y 2020 y sus etiquetas manuales. El contexto territorial combina los límites municipales, las edificaciones CBT23/LULC23 del Gobierno de Cantabria y el parcelario oficial de 2023. La cartografía de edificios aporta huellas y usos del suelo. Un uso cartográfico describe esa unidad y puede abarcar varias partes de un mismo edificio. Las fotos y las alturas se tratan como observaciones de la campaña de su fuente, con sus fechas de adquisición. \cite{pnoa,catastro}
+La referencia principal son los TIFF RGB del PNOA de 2023 a 0,15 m por píxel, en EPSG:25830. Los recortes etiquetados de 2014, 2017 y 2020 aportan evidencia previa en lugares revisados. El contexto territorial combina los límites municipales, las edificaciones CBT23/LULC23 del Gobierno de Cantabria y el parcelario oficial de 2023. La cartografía de edificios aporta huellas y usos del suelo. Un uso cartográfico describe esa unidad y puede abarcar varias partes de un mismo edificio. Las fotos y las alturas se tratan como observaciones de la campaña de su fuente, con sus fechas de adquisición. \cite{pnoa,catastro}
 
-El flujo produce dos conjuntos que deben identificarse en tablas y mapas.
-\begin{itemize}
-  \item La \textbf{inferencia regional} vectoriza todos los píxeles detectados dentro de la cobertura procesada y exporta los componentes, su área y sus relaciones espaciales.
-  \item El \textbf{inventario de seguimiento} reúne los polígonos de las campañas y las evidencias de revisión de un conjunto de emplazamientos. La agrupación de polígonos da candidatos de instalación. Sobre ese conjunto se calculan la antigüedad y la producción que muestra el panel.
-\end{itemize}
+La publicación usa todas las huellas válidas de la campaña y la cobertura procesada. Las anotaciones anteriores aportan evidencia opcional de antigüedad por porción.
 
 \subsection{De píxeles a geometrías}
 
-La ortofoto se recorre en ventanas de hasta \(512\times512\) píxeles. Las celdas que intersectan el territorio se incluyen aunque carezcan de edificios. De esta manera se puede detectar también en aparcamientos o suelo abierto. La transformación afín del raster \(T\) lleva cada coordenada de píxel al sistema métrico,
+En la rejilla de 15 cm, la ortofoto se recorre en ventanas de hasta \(512\times512\) píxeles. Las celdas que intersectan el territorio se incluyen aunque carezcan de edificios. De esta manera se puede detectar también en aparcamientos o suelo abierto. La transformación afín del raster \(T\) lleva cada coordenada de píxel al sistema métrico,
 \[
 T(c,r)=
 \begin{pmatrix}x_0\\y_0\end{pmatrix}
@@ -49,7 +47,7 @@ A_{\text{píxel}}=|\det M|.
 \]
 Para los TIFF de 0,15 m, \(A_{\text{píxel}}=0{,}0225\,\mathrm{m}^2\). La máscara se vectoriza con la transformación de cada ventana. Las partes cortadas por límites se miden después sobre sus polígonos. En los solapes entre hojas, la cobertura válida que ya se procesó se excluye de la siguiente. Los píxeles sin dato o los márgenes negros sin cobertura quedan fuera del cómputo.
 
-Para una unidad municipal \(B\) y la unión de cobertura procesada \(C\), la fracción observada es \(A(B\cap C)/A(B)\). El área fotovoltaica y la fracción observada se exportan juntas. Así se puede distinguir un área pequeña de una cobertura incompleta. El índice está en \path{geografia/teselas.py} y la inferencia y las capas vectoriales en \path{modelos/indicadores_unet.py}.
+Para una unidad municipal \(B\) y la unión de cobertura procesada \(C\), la fracción observada es \(A(B\cap C)/A(B)\). La capa de cobertura permite calcular su fracción y contrastarla con el área fotovoltaica. Así se puede distinguir un área pequeña de una cobertura incompleta. El índice está en \path{geografia/teselas.py} y la inferencia y las capas vectoriales en \path{modelos/indicadores_unet.py}.
 
 \section{Segmentación fotovoltaica}
 
@@ -90,85 +88,110 @@ b_A&=\frac{A_{\mathrm{predicha}}-A_{\mathrm{anotada}}}{A_{\mathrm{anotada}}}
 \]
 La última igualdad usa píxeles de área uniforme. Un sesgo próximo a cero puede ocultar errores que se compensan. La muestra de test de 2023 incluye 31 teselas positivas de 988 y procede del marco de muestreo inicial. La separación por tesela permite vecindad espacial. Las métricas describen ese conjunto y deben acompañarse de una validación específica antes de trasladarlas a toda una región o a otro vuelo.
 
-La prueba compara las mismas localizaciones en PNOA 2023 a 15 cm y en la ortofoto verdadera de 2024 a 20 cm, con sus respectivas etiquetas. Para conservar el encuadre de aproximadamente 76,8 m, la imagen de 20 cm ocupa unos 384 píxeles antes de entrar al modelo a \(512\times512\). El remuestreo iguala el tamaño de entrada conservando el encuadre. La comparación cambia a la vez campaña y producto. Los intervalos de la diferencia se obtienen remuestreando pares de localizaciones dentro de cada estrato. El cálculo se conserva en \path{modelos/evaluar_validacion.py}.
 
-\section{Atribución y seguimiento entre campañas}
-
-Para un polígono \(P\) y un soporte cartográfico \(B\) se mide \(A(P\cap B)/A(P)\). La relación se considera suficientemente clara cuando el primer soporte alcanza el \(80\,\%\) y el segundo queda por debajo del \(20\,\%\). Las relaciones completas se conservan. Una detección exterior se mantiene en los resultados y se describe con su contexto.
-
-Dentro de un mismo edificio, los polígonos aportan candidatos de la misma agrupación. Entre soportes distintos o detecciones exteriores se estudia el solape. Con dos polígonos \(P,Q\) de área positiva, las condiciones son
+\section{Inventario y agregación espacial}
+Cada vuelo tiene su propia población observada. Para un año manual \(a\), sean \(W_{ak}\) sus ventanas revisadas y \(L_{ak\ell}\) los polígonos positivos georreferenciados. El área de cobertura \(C_a\) y la superficie anotada \(S_a\) se calculan en EPSG:25830:
 \[
-\begin{aligned}
-\frac{A(P\cap Q)}{\max(A(P),A(Q))}&\geq 0{,}80 && \text{en la misma campaña},\\
-\frac{A(P\cap Q)}{\min(A(P),A(Q))}&\geq 0{,}50 && \text{entre campañas}.
-\end{aligned}
+ C_a=A\!\left(\bigcup_k W_{ak}\right),\qquad S_a=A\!\left(\bigcup_{k,\ell} L_{ak\ell}\right).
 \]
-La primera regla busca duplicados de tamaño parecido. La segunda permite enlazar un conjunto pequeño con uno que se ha ampliado. Los vínculos que mezclan edificios distintos se conservan como conflictos. Compartir parcela aporta contexto al candidato.
+Las uniones evitan duplicar superficies en recortes solapados. Su dominio es la muestra revisada. Las diferencias de cobertura y la selección dirigida hacen que \(S_a\) carezca de un estimador de expansión regional. Las potencias y energías de esta entrega se calculan para las huellas U-Net de 2023.
 
-La geometría anotada se obtiene de los dibujos completos y se disuelve por candidato y campaña mediante la unión de los polígonos. Una ausencia se representa por \(0\,\mathrm{m}^2\) cuando hay evidencia que cubre la huella. Donde falta observación se conserva un valor desconocido. Las detecciones automáticas de 2023 tienen su campo de área separado. Para comparar superficies anotadas se exige cobertura suficiente y se excluyen máscaras de borde y casos con contradicciones sin resolver.
-
-Si \(t_a\) es la última ausencia válida anterior y \(t_p\) la primera presencia, se conserva el intervalo \((t_a,t_p]\). Con una primera presencia de origen automático, el periodo queda por confirmar. Sin una ausencia anterior, el extremo inferior queda abierto. La aparición del emplazamiento solo acota su origen. El historial de ampliaciones requiere evidencias adicionales. Estas reglas están en \path{datos/instalaciones.py} y \path{datos/periodos.py}.
+El inventario entrega las geometrías U-Net generadas dentro de la cobertura de la ortofoto de 2023. Se comprueba la correspondencia de cada ID y su geometría entre publicación e inferencia. Sean \(D_i\) esas huellas y \(B_j\) el municipio. Se trabaja con \(P_{ij}=D_i\cap B_j\). Sea \(n_j(x)\) el número de huellas que contienen \(x\). El algoritmo subdivide las regiones de solape por sus bordes y reparte cada cara entre sus propietarios.
+\[
+ A_{h,ij}=\int_{P_{ij}}\frac{1}{n_j(x)}\,\mathrm d A,\qquad
+ \sum_i A_{h,ij}=A\left(\bigcup_i P_{ij}\right).
+\]
+El marco territorial incluye los 102 municipios y la Comunidad de Campoo y Cabuérniga. Se conserva cualquier porción exterior al marco municipal. CBT23/LULC23 y el parcelario de 2023 aportan contexto de soporte contemporáneo en lugar de usar un Catastro actual filtrado por fecha. Las construcciones inventariadas son unidades cartográficas. Sus usos no certifican tipología fotovoltaica ni titularidad. La segmentación conserva también las detecciones fuera de edificios. \cite{catastro}
 
 \section{Inclinación y orientación con LiDAR}
-
 \input{lidar/metodo.tex}
+El LiDAR de 2023 se capturó en otoño, después del vuelo óptico principal. El acuerdo interior--exterior verifica la compatibilidad con el soporte. Los bastidores inclinados respecto a ese soporte pueden quedar sin plano aceptado.
 
-\section{Conversión a potencia y producción}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.76\linewidth]{figuras/angulos_lidar_2023.png}
+\caption{Distribución de inclinaciones aceptadas, ponderadas por su proyección horizontal. Se obtiene del detalle regional publicado.}
+\end{figure}
 
-\subsection{Superficie inclinada y potencia pico}
+\section{Superficie de módulos y potencia}
+Para un plano de inclinación \(\beta\), \(A_m=A_h/\cos\beta\), pues el determinante de la proyección restringida al plano es el coseno. La hipótesis supone que el contorno representa superficie de módulo. Huecos entre módulos y bordes omitidos pueden sesgar el cálculo en sentidos opuestos.
 
-La máscara aporta la proyección horizontal \(A_h\). Para un faldón plano de inclinación \(\beta\), el área del módulo se aproxima por
+Una detección sin plano aceptado y con al menos la mitad de su área sobre edificios recibe el perfil regional de cubiertas con LiDAR aceptado. En cada sector de azimut de \(90^\circ\), y en el grupo sin azimut, se calcula la fracción horizontal \(w_s\) de los donantes. Para donantes de área \(a_i\),
 \[
-A_{\text{módulos}}=\frac{A_h}{\cos\beta}.
+\sec\beta_s=\frac{\sum_{i\in s}a_i\sec\beta_i}{\sum_{i\in s}a_i},\qquad
+A_m=A_h\sum_s w_s\sec\beta_s,\qquad \sum_s w_s=1.
 \]
-Se usa el ángulo exacto aceptado por LiDAR. Para completar los que faltan se toma la mediana del uso cartográfico del edificio cuando hay al menos 20 inclinaciones aceptadas en esa categoría, y la mediana del inventario en los demás casos. Si se ejecuta el cálculo sin LiDAR se usan \(30^\circ\). El azimut aceptado se conserva. Sin azimut fiable, se toma el sur como referencia. Para evitar que un mismo píxel se cuente dos veces, primero se disuelven las piezas de cada detección dentro de su municipio. Para el grupo \((\text{instalación},\text{campaña},\text{municipio})\), cada área \(A_{h,i}\) se multiplica por
+PVGIS recibe el azimut central del sector y la inclinación media ponderada por superficie de módulos. Sin azimut se usa rendimiento plano. Para las huellas sin plano aceptado fuera de esa clase se usa geometría plana. La validación dejando municipios fuera evalúa transferencia entre donantes observados. Los retornos ausentes o ambiguos pueden tener otra distribución.
+
+La referencia homogénea de 2023 es \(P_{200}=0{,}200\,A_m\), con densidad en \(\mathrm{kWp/m^2}\). La eficiencia de módulo \(\eta\) equivale a densidad \(\eta G_{\rm STC}\), con \(G_{\rm STC}=1\,\mathrm{kW/m^2}\). En esta referencia se fija la densidad para aislar el efecto de la superficie y la geometría. La tecnología instalada se discute con los escenarios siguientes.
+
+\subsection{Evidencia temporal, sustitución y envejecimiento}
+En cada porción municipal \(P\), las uniones positivas \(H_a\) se cruzan por orden de vuelo. Cada parte se asigna al primer positivo que la cubre. Con \(A\) como área planimétrica,
 \[
-q=\frac{A\bigl(\bigcup_i P_i\bigr)}{\sum_i A_{h,i}}.
+f_a=\frac{A(P\cap(H_a\setminus\bigcup_{b<a}H_b))}{A(P)},\qquad
+f_* = 1-\sum_a f_a .
 \]
-Así las áreas asignadas a las detecciones suman la unión del grupo y conservan su peso relativo. El resumen cartográfico vuelve a disolver posibles solapes entre candidatos. La energía del resumen municipal aplica a la mezcla de áreas y ángulos ese mismo ajuste de superficie.
+En solapes de inferencia se aplica el peso medio de la porción municipal. En 2023 el área original coincide con su unión. El año \(a\) acredita que en esa posición ya había módulos; para los módulos actuales solo impone \(t_{\rm inst}\le a\) bajo persistencia. La expansión fuera de la huella anterior conserva su propia evidencia. La renovación en el mismo sitio, la sustitución parcial y las fechas anteriores al primer vuelo pueden ser invisibles a esta escala.
 
-Si \(y_0\) es el año atribuido a los módulos, \(\eta(y_0)\) la eficiencia inicial de referencia y \(G_{\mathrm{STC}}=1\,\mathrm{kW/m^2}\) la irradiancia de referencia de ensayo, la potencia pico inicial es
+Se conservan dos geometrías diagnósticas adicionales, la cobertura de recortes revisados y la de recortes marcados como ausentes para el emplazamiento evaluado. Fuera de cobertura no hay observación. Una marca de ausencia en recortes dirigidos no acredita ausencia de módulos en toda su superficie. El manifiesto LabelMe original conserva los límites, dimensiones y SHA-256 de cada anotación. La afín del recorte coloca sus propios vértices en EPSG:25830. El cálculo tecnológico conserva todos los componentes de la inferencia de 2023.
+
+Para una época de fabricación contemplada \(v\), sea \(\rho_v=\eta_vG_{\rm STC}\) su densidad de referencia y \(d\) la pérdida anual compuesta. La potencia nominal de referencia y el equivalente DC tras degradación son
 \[
-P_{\mathrm{pico}}=A_{\text{módulos}}\ \eta(y_0)\ G_{\mathrm{STC}}.
+ P_{\rm nom}(v)=A_m\rho_v,\qquad
+ P_{\rm ef}(v,d)=A_m\rho_v(1-d)^{y-v}.
 \]
-La tabla de eficiencias se interpola por año. Entre sus referencias están el \(16{,}3\,\%\) en 2014, \(17{,}7\,\%\) en 2017, \(20\,\%\) en 2020 y \(21{,}8\,\%\) en 2023. Para años fuera de la tabla se usa el extremo más cercano. Esta densidad de potencia describe módulos típicos de una época. La potencia real de un sistema requiere su ficha o un registro. \cite{eficiencia}
+Las densidades de mercado del JRC son 147, 163, 177, 200 y 218 Wp/m\(^2\) para 2010, 2014, 2017, 2020 y 2023. Jordan et al.\ sitúan la mediana de degradación de silicio cristalino en 0,5--0,6\% anual y la media en 0,8--0,9\%. Se usan 0,5\% y 0,9\% como referencias de sensibilidad. Las tasas y densidades de catálogo individuales pueden quedar fuera de estos escenarios. \cite{eficiencia,eficienciaantigua,degradacion}
 
-\subsection{Antigüedad y sensibilidad a las pérdidas}
-
-El año estimado se sitúa en el punto medio de un intervalo de aparición válido. Si solo se conoce la primera evidencia, esa fecha se toma como referencia y la antigüedad queda marcada como supuesta en el CSV. Para calcular el envejecimiento se usa \(a=y-y_0\), donde \(y\) es el año del inventario. Las ampliaciones y renovaciones necesitan una fecha propia.
-
-El envejecimiento acumulado se representa con \((1-d)^a\), con \(d=0{,}005\) según la mediana de Jordan y Kurtz. Las pérdidas operativas \(\ell\) se modelan con el factor \(1-\ell\). Se toma el \(10\,\%\) como referencia y se evalúan el \(8\,\%\) y el \(12\,\%\) para mostrar la sensibilidad. Los ángulos, la eficiencia y la edad se mantienen fijos en esa comparación. \cite{degradacion}
-
-\subsection{Referencia solar y estimación anual}
-
-PVGIS se consulta para una instalación de referencia de \(1\,\mathrm{kWp}\), silicio cristalino y montaje ventilado, con SARAH3 y horizonte del terreno. Un punto de consulta representa el municipio mediante el centro ponderado por área de las piezas del inventario. Se usan las combinaciones de ángulos presentes. Para la consulta se redondean los ángulos estimados con pasos de \(2^\circ\) de inclinación y \(5^\circ\) de azimut. La convención de PVGIS se obtiene restando \(180^\circ\) al azimut geográfico y llevando el resultado a \([-180^\circ,180^\circ)\). En esa escala sur es \(0^\circ\), este es \(-90^\circ\) y oeste es \(90^\circ\). \cite{pvgis}
-
-El rendimiento anual \(Y\) de \texttt{PVcalc}, en \(\mathrm{kWh/kWp}\), se multiplica por la potencia y por los factores de pérdidas y degradación,
+Para persistencia se evalúa un escenario inferior condicionado a tecnología de 2010 o posterior, con \(\rho_{2010}\) y \(d=0{,}009\). En el extremo superior se asigna a cada porción su densidad más reciente permitida y \(d=0{,}005\):
 \[
-E_{\mathrm{anual}}=P_{\mathrm{pico}}\ Y\ (1-\ell)\,(1-d)^a.
+P_{{\rm nom},+}=A_m\left(f_*\rho_y+\sum_a f_a\rho_a\right),\quad
+P_{{\rm ef},+}=A_m\left(f_*\rho_y+\sum_a f_a\rho_a(1-0{,}005)^{y-a}\right).
 \]
-Se configura \texttt{loss=0} en PVGIS para aplicar las pérdidas operativas generales una sola vez. El rendimiento mantiene el efecto de la geometría, la radiación y la temperatura calculados por el servicio. El cálculo anual representa el recurso de un año medio para los equipos observados.
+La adquisición de un módulo anterior a 2010 podría dar valores inferiores al escenario bajo. La hipótesis de renovación integral elimina la restricción temporal en toda el área y da \(A_m\rho_y\) como nominal y efectivo. Sin fichas, fechas de sustitución o una muestra probabilística por época, los tres escenarios difieren por supuestos deliberados. No se publican una media o probabilidades de antigüedad regional.
 
-\subsection{Series horarias}
+\section{PVGIS y series horarias}
+Las consultas usan SARAH3, silicio cristalino, montaje ventilado, horizonte del terreno y 1 kWp de referencia. El punto municipal se pondera con el área de inferencia original, para compartir la misma referencia meteorológica entre escenarios. Los pasos angulares de consulta son \(5^\circ\) y \(15^\circ\). El área usa la inclinación continua. Para el aspecto se corrige la convergencia UTM, se restan \(180^\circ\) al rumbo geográfico y se lleva el resultado a \([-180^\circ,180^\circ)\). El sur es cero y el este negativo. \cite{pvgis}
 
-Para entender por qué cambiar la orientación puede modificar la hora de producción, sea \(\mathbf s(t)\) la dirección unitaria del Sol y \(\mathbf n\) la normal del panel. La componente directa recibida sobre el plano es proporcional a \(\max(0,\mathbf n\cdot\mathbf s(t))\). Como el Sol cambia de posición, el efecto del azimut varía durante el día. PVGIS incorpora también radiación difusa y otros efectos que quedan fuera de ese producto escalar. \cite{pvgis}
-
-\texttt{seriescalc} devuelve la potencia horaria \(P_{\mathrm{ref}}(t)\) de la referencia en W. Se comparte una curva por posición, ángulos y año meteorológico. Para un intervalo de una hora y \(P_{\mathrm{ref,pico}}=1\,\mathrm{kWp}\),
+El rendimiento mensual \(Y_m(L)\) de PVcalc en kWh/kWp incluye la pérdida de sistema \(L\). La serie homogénea usa \(E_{m,200}=P_{200}Y_m(0{,}14)\). La recomendación del JRC de 14\% incorpora una retención media de envejecimiento aproximada del 95\%. Bajo una descomposición multiplicativa, la retención operativa es \(0{,}86/0{,}95\). Así se introduce la degradación una sola vez en el escenario tecnológico, para cualquier pérdida de referencia \(L\) usada en la consulta. \cite{perdidas}
 \[
-E_t\simeq
-\frac{P_{\mathrm{ref}}(t)}{1000}\,
-\frac{P_{\mathrm{pico}}}{P_{\mathrm{ref,pico}}}\,
-(1-\ell)\,(1-d)^a\,\Delta t,\qquad \Delta t=1\,\mathrm{h}.
+E_{m,\mathrm{tec}}= Y_m(L)\frac{0{,}86}{0{,}95(1-L)}P_{\rm ef}.
 \]
-Se suman primero las aportaciones de las piezas de cada instalación, después las horas del mes o año. Las horas se etiquetan en UTC y se comprueba que la referencia cubra el año completo. Se conserva la marca original en caché y la figura individual usa horario local. El año de la ortofoto determina el inventario y sus edades. El año meteorológico determina la curva solar. Las dos estimaciones anuales pueden diferir al comparar una suma horaria de un año concreto con el clima medio. Las funciones están en \path{visualizacion/estimar_energia.py} y \path{visualizacion/series_temporales.py}.
+Sobre el plano, la irradiancia directa es proporcional a \(\max(0,\mathbf n\cdot\mathbf s(t))\), con \(\mathbf s(t)\) la dirección unitaria del Sol. PVGIS incorpora también radiación difusa y reflejada y respuesta térmica. Se divide la potencia de seriescalc en W por 1000 y se escala con \(P_{200}\) o con la potencia equivalente de la ecuación anterior. Se aproxima la integral de cada hora por su muestra, sobre un eje UTC de 8\,760 u 8\,784 horas. El año meteorológico concreto se publica aparte de la climatología 2005--2023. Sombras próximas, limitación de inversores, consignas de vertido y disponibilidad requieren datos por instalación.
 
-\section{Reproducción y límites de interpretación}
+\subsection{Efecto aislado de la orientación y la inclinación}
 
-El README describe cómo ejecutar \path{paneles_solares.campania} desde TIFF locales o desde el inventario preparado. Las etapas guardan registros y se pueden reanudar. Las procedencias de la detección y del panel identifican las fuentes y los parámetros. Las exportaciones contienen las máscaras regionales, las tablas de relaciones, los ángulos estimados y usados, las hipótesis energéticas y los CSV finales. El historial del proyecto enlaza con los registros de las pruebas intermedias.
+Sean \(h(t)\) la elevación del Sol, \(\alpha(t)\) su azimut geográfico, \(\beta\) la inclinación del módulo y \(\gamma\) su rumbo geográfico. En ejes este, norte y arriba, la normal al plano es \((\sin\beta\sin\gamma,\sin\beta\cos\gamma,\cos\beta)\). La dirección solar se escribe \((\cos h\sin\alpha,\cos h\cos\alpha,\sin h)\). Por producto escalar y la fórmula del coseno de una diferencia,
+\[
+ \cos\theta(t)=\sin h(t)\cos\beta + \cos h(t)\sin\beta\cos(\alpha(t)-\gamma).
+\]
+Al girar el plano se desplaza la parte del día en que recibe mayor irradiancia directa. Con \(\beta=0\) desaparece la dependencia del rumbo. El análisis de resultados contrasta este mecanismo con cuatro series de 1 kWp, meteorología idéntica y pérdidas fijas en Piélagos. La diferencia de potencia y energía entre esas curvas se debe a los ángulos bajo el modelo de PVGIS.
 
-Antes de generalizar a otra campaña hay que medir el comportamiento sobre el nuevo producto y comprobar la cobertura común para estudiar cambios. En LiDAR, la fracción de planos aceptados describe disponibilidad del método. Para conocer el error angular se necesitan casos con referencia independiente. Para contrastar las curvas energéticas hacen falta medidas de producción representativas, además de información sobre potencia, sombras y disponibilidad. El inventario conserva detecciones y agrupaciones provisionales con sus límites de observación.
+\subsection{Procedencia de las capas visibles en el panel}
 
-\begin{thebibliography}{9}
+Las anotaciones históricas y sus ventanas en EPSG:25830 se leen desde el manifiesto utilizado en la estimación. Si un recorte existe en varios años, el visor lo presenta en la misma extensión física. La máscara de 2023 es una intersección de los componentes U-Net con esa ventana. El GeoPackage mantiene las huellas originales y las relaciones cartográficas comparan esas huellas con los edificios CBT23/LULC23 y con el parcelario de 2023. Son relaciones de intersección. Un componente próximo que no intersecta un edificio permanece en el inventario. El uso y la parcela sirven para localizar un expediente. Sus geometrías no datan la instalación ni las fases de sustitución.
+
+\section{Incertidumbre y reproducibilidad}
+La unión de las máscaras es reproducible. Para inferir su relación con el área de módulos reales hay que medir comisión y omisión. El marco catastral y el aprendizaje activo condicionan las muestras existentes. Casi todas las teselas de test de 2023 comparten hojas con entrenamiento. Las ventanas de 2014, 2017 y 2020 son observaciones manuales dirigidas y no permiten extrapolar la composición de todo el parque. El contraste espacial de 2023 sobre un test local pasó de un sesgo neto de área de $-1{,}97$\% en todas las ventanas válidas a $-9{,}39$\% al exigir más de 100 m respecto a entrenamiento y validación. Este cambio evidencia sensibilidad al diseño espacial. No se usa como multiplicador regional.
+
+Una muestra probabilística estratificada por clase predicha, soporte y tamaño permitiría estimar el área de referencia mediante \(\widehat A=\sum_s A_s\widehat p_s\). Para estratos independientes, \(\widehat{\mathrm{Var}}(\widehat A)=\sum_s A_s^2\widehat{\mathrm{Var}}(\widehat p_s)\), con la varianza dentro de cada estrato calculada conforme al diseño. Se requiere cubrir tanto las ventanas con detección como las negativas y usar la referencia independiente para cada unidad. Para trasladar la incertidumbre a potencia y energía se necesitan geometrías y fichas de módulos representativas. Las sensibilidades deterministas no generan un intervalo regional. \cite{olofsson}
+
+El contraste de energía agrupa la simulación de 2023 por mes en hora peninsular. Si \(Y_m=E_{m,200}/P_{200}\) y \(C_m\) es el cierre de potencia total de REE, se evalúa \(Y_m(C_{m-1}+C_m)/2\) con un kWp DC por kW publicado. El otro ensayo mantiene \(C_m\) fijo en agosto. Los dos mantienen el mismo rendimiento y cambian únicamente la potencia que lo multiplica.
+
+\subsection{Indicadores territoriales y agregaciones gráficas}
+Sea \(C\) la cobertura procesada y \(B_j\) el polígono municipal. El denominador es \(C_j=A(C\cap B_j)\). La coropleta representa \(10^6\sum_i A_{h,ij}/C_j\) en metros cuadrados de huella por kilómetro cuadrado procesado. Se omite el cociente para \(C_j=0\). El porcentaje municipal procesado es \(100C_j/A(B_j)\). Cada intervalo de inclinación suma \(A_m\), tras repartir las porciones de las cubiertas imputadas. Los sectores de orientación suman el área inclinada sólo donde hay LiDAR aceptado. La clase sin azimut conserva por separado los planos aceptados cuya orientación no es estable.
+
+\subsection{Trazabilidad del contraste con REE, IDAE y RADNE}
+Para Cantabria se separó la potencia fotovoltaica total de REE de la de autoconsumo. Esta última marcó 9,983 MW en diciembre de 2022, 17,946 MW en agosto de 2023 y 20,835 MW al cerrar 2023. La serie total y la generación comparada están en \path{docs/datos/ree_fotovoltaica_cantabria.csv}. La extracción del IDAE conserva por separado el acumulado de 2022 (24\,624,96 kW), el de 2023 (24\,820,36 kW) y los 200 kW declarados como instalados en 2023. Las respuestas originales se guardaron en \path{outputs/fuentes_estadisticas/}. REE incorpora datos de distribuidores y estimaciones de autoconsumo. El IDAE cita a REE entre sus fuentes generales. La energía vendida y la generación convencional sin autoconsumo miden poblaciones distintas. \href{https://www.ree.es/sites/default/files/2025-12/metodologia-autoconsumo-redelectrica.pdf}{Método REE} y \href{https://informesweb.idae.es/informe-estadistico/definiciones.php}{Fuentes IDAE}.
+
+La CNMC documentó altas autonómicas ausentes del RADNE. Los extractos locales mezclan tecnologías y el formato conservado impide repetir inequívocamente sus recuentos anteriores. El cruce con anotaciones orienta búsquedas, dado que las agrupaciones de máscaras y los expedientes representan unidades distintas. Las cifras del registro no cuantifican un faltante en REE. \href{https://www.cnmc.es/sites/default/files/6271907.pdf}{Informe de la CNMC}.
+
+\paragraph{Evidencia local de auditoría.} Se revisaron 65 TIFF a 15 cm y se reprodujeron doce teselas píxel a píxel. Los componentes de hasta 2 m\(^2\) suman 3\,319,97 m\(^2\). Los ensayos de Maderas Saiz, Move \& Go y El Soplao mostraron diferencias de ambos signos. El resumen previo de agrupaciones señaló que validación y test cubrían menos del 0,8\% de la superficie de las cien mayores según aquel criterio. Son indicios para diseñar una muestra que incluya los emplazamientos grandes. Las comprobaciones locales de Solares y El Soplao se presentan en el análisis. Para atribuir diferencias a una ampliación, como la revisada en Granja Munilla, se requiere casar el vuelo con el alcance y la fecha del expediente.
+
+\begin{thebibliography}{12}
+\small
+\raggedright
+\setlength{\itemsep}{.2em}
+\setlength{\parskip}{0pt}
 \bibitem{pnoa} IGN y CNIG. \emph{Plan Nacional de Ortofotografía Aérea, PNOA Imagen}. \href{https://pnoa.ign.es/}{PNOA}. Ortofotos y límites derivados © IGN/CNIG, según la \href{https://centrodedescargas.cnig.es/CentroDescargas/politica-datos}{política de datos del CNIG}.
 \bibitem{catastro} Gobierno de Cantabria y Dirección General del Catastro. \href{https://geoservicios.cantabria.es/Series2/CBT23_LULC23/DOC_AUX/Documentacion_LULC_Cantabria_v2_0.pdf}{Metodología CBT23/LULC23} y \href{https://geoservicios.cantabria.es/inspire/rest/services/Cdt/MapServer/15}{parcelario de 2023}.
 \bibitem{unet} O. Ronneberger, P. Fischer y T. Brox. \emph{U-Net: Convolutional Networks for Biomedical Image Segmentation}, 2015. \href{https://arxiv.org/abs/1505.04597}{arXiv:1505.04597}.
@@ -177,6 +200,9 @@ Antes de generalizar a otra campaña hay que medir el comportamiento sobre el nu
 \bibitem{ransac} M. A. Fischler y R. C. Bolles. \emph{Random Sample Consensus: A Paradigm for Model Fitting with Applications to Image Analysis and Automated Cartography}, 1981. \href{https://doi.org/10.1145/358669.358692}{DOI 10.1145/358669.358692}.
 \bibitem{pvgis} Joint Research Centre, Comisión Europea. \emph{PVGIS 5.3}. \href{https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/using-pvgis-5/api-non-interactive-service_en}{Documentación de la API}.
 \bibitem{eficiencia} Joint Research Centre. \emph{Photovoltaics in the European Union, Status Report 2025}, tabla 2. \href{https://publications.jrc.ec.europa.eu/repository/bitstream/JRC144141/JRC144141_01.pdf}{JRC144141}.
-\bibitem{degradacion} D. C. Jordan y S. R. Kurtz. \emph{Photovoltaic Degradation Rates: An Analytical Review}. NREL, 2012. \href{https://www.osti.gov/biblio/1045052}{NREL/JA-5200-51664}.
+\bibitem{eficienciaantigua} Joint Research Centre. \emph{Photovoltaics in the European Union, Status Report 2022}. \href{https://publications.jrc.ec.europa.eu/repository/bitstream/JRC130720/JRC130720_01.pdf}{JRC130720}.
+\bibitem{degradacion} D. C. Jordan et al. \emph{Compendium of photovoltaic degradation rates}. 2016. \href{https://doi.org/10.1002/pip.2744}{DOI}.
+\bibitem{perdidas} Joint Research Centre. \href{https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/general-information/data-sources-calculation-methods_en}{PVGIS, fuentes y métodos}.
+\bibitem{olofsson} P. Olofsson et al. \emph{Good practices for estimating area and assessing accuracy of land change}. 2014. \href{https://doi.org/10.1016/j.rse.2014.02.015}{DOI}.
 \end{thebibliography}
 \end{document}

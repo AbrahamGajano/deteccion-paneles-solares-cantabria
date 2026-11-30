@@ -1,4 +1,4 @@
-"""Crea una muestra reproducible con imágenes, nubes LAZ y formularios vacíos."""
+﻿"""Crea una muestra reproducible con imágenes, nubes LAZ y formularios vacíos."""
 
 import argparse
 import json
@@ -16,8 +16,8 @@ from shapely.geometry import box
 
 from paneles_solares.rutas import ruta_proyecto
 
-PREPARACION = ruta_proyecto("data/lidar/preparacion")
-RECORTES = ruta_proyecto("data/lidar/recortes_parciales")
+PREPARACION = ruta_proyecto("runs/campanias/2023/lidar/preparacion")
+RECORTES = ruta_proyecto("runs/campanias/2023/lidar/recortes")
 ORTOFOTOS = ruta_proyecto("data/pnoa")
 SALIDA = ruta_proyecto("data/lidar/revision")
 
@@ -228,7 +228,6 @@ def preparar_muestra(
 
         filas.append({
             "id_panel": caso.id_panel,
-            "id_instalacion": caso.id_instalacion,
             "imagen": imagen.as_posix(),
             "laz": laz.as_posix(),
             "xmin": limites[0], "ymin": limites[1],

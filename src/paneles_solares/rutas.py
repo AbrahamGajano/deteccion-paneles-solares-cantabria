@@ -1,10 +1,9 @@
-"""Rutas independientes del directorio desde el que se ejecute Python."""
+﻿"""Rutas independientes del directorio desde el que se ejecute Python."""
 
 import hashlib
 import json
 import shutil
 from tempfile import NamedTemporaryFile
-from datetime import datetime, timezone
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -46,36 +45,6 @@ EVALUACION_UNET = ruta_proyecto("runs/evaluacion/unet_actual")
 EVALUACION_UNET_AFINADO = ruta_proyecto("runs/evaluacion/unet_resnet34_afinado")
 EVALUACION_DEEPLAB = ruta_proyecto("runs/evaluacion/deeplabv3plus_resnet50")
 INDICADORES_UNET = ruta_proyecto("runs/indicadores/unet_actual")
-EVALUACION_SEGUIMIENTO = ruta_proyecto("runs/evaluacion/seguimiento")
-INDICADORES_SEGUIMIENTO = ruta_proyecto("runs/indicadores/seguimiento_historico")
-VISUALIZACION = ruta_proyecto("runs/visualizacion")
-CACHE_PVGIS_HORARIO = VISUALIZACION / "pvgis_horario"
-INCLINACIONES_LIDAR = ruta_proyecto("runs/lidar/cantabria_20261112_v2/resumen.csv")
-PRODUCCION_CONFIG = INDICADORES_UNET / "produccion_config.json"
-PRODUCCION_MUNICIPAL = INDICADORES_UNET / "produccion_municipal.csv"
-PRODUCCION_MENSUAL = INDICADORES_UNET / "produccion_mensual.csv"
-
-
-def retirar_panel() -> None:
-    """Retira las salidas del panel cuando cambian sus datos de entrada.
-
-    La caché de PVGIS se conserva: cada consulta identifica sus parámetros.
-    El mapa del test de los modelos es una salida independiente.
-    """
-
-    archivos = [
-        "panel_indicadores.html",
-        "resumen_indicadores.png",
-        "resumen_municipal.csv",
-        "procedencia_panel.json",
-        "produccion_estimada.csv",
-        "factores_energia.csv",
-        "hipotesis_energia.json",
-        "energia_paneles.csv",
-    ]
-
-    for nombre in archivos:
-        (VISUALIZACION / nombre).unlink(missing_ok=True)
 
 
 def huella_archivo(ruta: Path) -> str:
@@ -100,31 +69,6 @@ def guardar_json_atomico(ruta: Path, datos: dict, *, indent: int | None = None) 
         temporal.replace(ruta)
     finally:
         temporal.unlink(missing_ok=True)
-
-
-def version_indicadores() -> dict[str, dict[str, int | str]]:
-    """Identifica los GeoPackage usados para estimar la producción regional.
-
-    Returns:
-        dict[str, dict[str, int | str]]: Tamaño y fechas de los GeoPackage de edificios
-            y municipios.
-
-    Raises:
-        FileNotFoundError: Falta el GeoPackage de edificios o municipios.
-    """
-
-    version = {}
-    for nombre in ("edificios", "municipios"):
-        ruta = INDICADORES_UNET / f"{nombre}.gpkg"
-        estado = ruta.stat()
-        version[nombre] = {
-            "tamano_bytes": estado.st_size,
-            "modificado_ns": estado.st_mtime_ns,
-            "modificado_utc": datetime.fromtimestamp(
-                estado.st_mtime, timezone.utc
-            ).isoformat(),
-        }
-    return version
 
 
 def reemplazar_carpeta(temporal: Path, destino: Path) -> None:

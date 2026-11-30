@@ -1,751 +1,212 @@
-"""Estima potencia pico y producción desde los indicadores U-Net de Cantabria."""
+"""Estima potencia DC y producción de un inventario regional de una sola campaña."""
 
 import json
-import os
+from datetime import date
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-import geopandas as gpd
-import matplotlib
 import numpy as np
 import pandas as pd
-import requests
+from pyproj import Proj
 
-from paneles_solares.datos.inclinaciones import INCLINACION_MINIMA_AZIMUT
-from paneles_solares.rutas import (
-    INDICADORES_UNET,
-    INCLINACIONES_LIDAR,
-    PRODUCCION_CONFIG,
-    PRODUCCION_MENSUAL,
-    PRODUCCION_MUNICIPAL,
-    guardar_json_atomico,
-    version_indicadores,
-    ruta_registrada,
+from paneles_solares.datos.inventario import puntos_pvgis, repartir_municipios
+from paneles_solares.datos.tecnologia import (
+    ESCENARIOS, MAGNITUDES_TEC, RETENCION_MEDIA_PVGIS, aplicar_tecnologia, fracciones_previas,
 )
+from paneles_solares.rutas import guardar_json_atomico, huella_archivo, ruta_registrada
+from paneles_solares.visualizacion.geometria_fv import aplicar_geometria
+from paneles_solares.visualizacion.pvgis import BASE_RADIACION, CLAVES_PVGIS, URL_PVGIS, consultar
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-
-CARPETA = INDICADORES_UNET
-EDIFICIOS = CARPETA / "edificios.gpkg"
-MUNICIPIOS = CARPETA / "municipios.gpkg"
-CACHE = CARPETA / "pvgis_municipios.jsonl"
-SALIDA_GRAFICO = CARPETA / "resumen_produccion.png"
-
-URL_PVGIS = "https://re.jrc.ec.europa.eu/api/v5_3"
-VERSION_PVGIS = "5.3"
-BASE_RADIACION = "PVGIS-SARAH3"
-INCLINACION = 30
-ORIENTACION = 0  # En PVGIS, 0 grados significa sur.
-PERDIDAS = 14
-POTENCIA_REFERENCIA_KWP = 1
-TECNOLOGIA = "crystSi"
-MONTAJE = "free"
-USAR_HORIZONTE = 1
-ESCENARIOS = {
-    "conservador": ("superficie_fv_detectada_total_m2", 0.17),
-    "central": ("superficie_fv_detectada_total_m2", 0.20),
-    "superior": ("superficie_fv_detectada_total_m2", 0.23),
-}
-
-DEGRADACION_ANUAL = 0.005
-ESCENARIOS_HISTORICOS = {
-    "min": {"perdidas_operativas_pct": 12},
-    "central": {"perdidas_operativas_pct": 10},
-    "max": {"perdidas_operativas_pct": 8},
-}
-EFICIENCIA_POR_ANIO = {
-    2014: 0.163,
-    2015: 0.170,
-    2016: 0.175,
-    2017: 0.177,
-    2018: 0.184,
-    2019: 0.192,
-    2020: 0.200,
-    2021: 0.209,
-    2022: 0.212,
-    2023: 0.218,
-}
-FUENTES_HISTORICAS = {
-    "PVGIS": "https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/using-pvgis-5/api-non-interactive-service_en",
-    "Eficiencia 2014–2023 (JRC, tabla 2)": "https://publications.jrc.ec.europa.eu/repository/bitstream/JRC144141/JRC144141_01.pdf",
-    "Degradación (NREL)": "https://docs.nrel.gov/docs/fy12osti/53712.pdf",
-}
-MINIMO_ANGULOS_POR_USO = 20
-PASO_INCLINACION_PVGIS = 2
-PASO_ORIENTACION_PVGIS = 5
-COLUMNAS_ANGULOS_PVGIS = [
-    f"{angulo}_pvgis_{nombre}_grados"
-    for nombre in ESCENARIOS_HISTORICOS
-    for angulo in ("inclinacion", "orientacion")
-]
-TOTALES_ENERGIA = [
-    "produccion_min_mwh",
-    "produccion_central_mwh",
-    "produccion_max_mwh",
-    "potencia_central_kwp",
-    "superficie_antiguedad_supuesta_m2",
-    "superficie_modulos_m2",
-]
+DENSIDAD_REFERENCIA = .20
+PERDIDAS = 14.
+CACHE = Path("runs/cache_pvgis")
+MAGNITUDES = ["area_horizontal_m2", "area_modulos_estimada_m2", "area_lidar_m2",
+              "area_azimut_lidar_m2", "area_distribucion_m2", "area_referencia_plana_m2", "potencia_kwp"]
 
 
-def estimar_cohorte(
-    superficie_modulos_m2: float,
-    densidad_inicial_kwp_m2: float,
-    rendimiento_sin_perdidas_kwh_kwp: float,
-    anio_calculo: int,
-    instalacion_hasta: int,
-    instalacion_desde: int | None = None,
-    degradacion_anual: float = 0.005,
-    perdidas_operativas_pct: float = 10,
-) -> dict:
-    """Estima producción de módulos de una misma época, conservando su incertidumbre.
-
-    Args:
-        superficie_modulos_m2: Superficie inclinada de módulos, no de tejado o parcela.
-        densidad_inicial_kwp_m2: Potencia por m² al instalarse; depende de la tecnología.
-        rendimiento_sin_perdidas_kwh_kwp: Rendimiento PVGIS consultado con loss=0.
-        anio_calculo: Año para el que se estima la producción anual esperada.
-        instalacion_hasta: Primera presencia, límite superior del periodo de instalación.
-        instalacion_desde: Última ausencia atribuida a estos módulos. None significa
-            que ya estaban en la primera campaña, sin antigüedad máxima conocida.
-        degradacion_anual: Pérdida fraccional por año; 0,5 % es una hipótesis de partida.
-        perdidas_operativas_pct: Inversor, cableado y otras pérdidas, sin envejecimiento.
-            El 10 % es un escenario provisional, no una medición de la instalación.
-
-    Returns:
-        dict: Potencia inicial y producción mínima, central y máxima. Sin límite
-            inferior de instalación no se inventan antigüedad máxima ni valor central.
-
-    Raises:
-        ValueError: El periodo es posterior al cálculo o las hipótesis son imposibles.
-    """
-
-    if anio_calculo < instalacion_hasta or (
-        instalacion_desde is not None and instalacion_desde > instalacion_hasta
-    ):
-        raise ValueError("Revisa el periodo de instalación y el año de cálculo")
-    if min(
-        superficie_modulos_m2, densidad_inicial_kwp_m2, rendimiento_sin_perdidas_kwh_kwp
-    ) < 0 or not (0 <= degradacion_anual < 1 and 0 <= perdidas_operativas_pct < 100):
-        raise ValueError("Superficies, potencias, rendimientos y pérdidas no válidos")
-    potencia = superficie_modulos_m2 * densidad_inicial_kwp_m2
-    base = (
-        potencia
-        * rendimiento_sin_perdidas_kwh_kwp
-        * (1 - perdidas_operativas_pct / 100)
-    )
-    edad_minima = anio_calculo - instalacion_hasta
-    edad_maxima = (
-        None if instalacion_desde is None else anio_calculo - instalacion_desde
-    )
-    return {
-        "potencia_inicial_kwp": potencia,
-        "edad_minima_anios": edad_minima,
-        "edad_maxima_anios": edad_maxima,
-        "produccion_max_kwh": base * (1 - degradacion_anual) ** edad_minima,
-        "produccion_min_kwh": None
-        if edad_maxima is None
-        else base * (1 - degradacion_anual) ** edad_maxima,
-        "produccion_central_kwh": None
-        if edad_maxima is None
-        else base * (1 - degradacion_anual) ** ((edad_minima + edad_maxima) / 2),
-    }
+def azimut_geografico(paneles, normales):
+    """Convierte la normal del plano en rumbo de descenso desde el norte geográfico."""
+    este, norte, arriba = normales.T
+    validas = np.isfinite(normales).all(axis=1) & (np.hypot(este, norte) > 0) & (arriba != 0)
+    signo = np.where(arriba < 0, -1, 1)
+    azimut_utm = np.degrees(np.arctan2(signo * este, signo * norte))
+    centros = paneles.geometry.centroid.to_crs(4258)
+    convergencia = Proj("EPSG:25830").get_factors(centros.x.to_numpy(), centros.y.to_numpy()).meridian_convergence
+    return np.where(validas, (azimut_utm + convergencia) % 360, np.nan)
 
 
-def hipotesis_historicas(resultados_lidar: Path | None = INCLINACIONES_LIDAR) -> dict:
-    """Documenta los supuestos comunes a las tablas y al panel histórico."""
-
-    return {
-        "alcance": "Producción anual representativa de los paneles observados; no consumo ni total de Cantabria.",
-        "radiacion": f"PVGIS {VERSION_PVGIS}, {BASE_RADIACION}; clima medio, silicio cristalino, montaje ventilado, 1 kWp y loss=0. Un punto municipal ponderado por superficie; horizonte de terreno incluido.",
-        "escenarios": {
-            nombre: parametros.copy()
-            for nombre, parametros in ESCENARIOS_HISTORICOS.items()
-        },
-        "eficiencia_por_anio": EFICIENCIA_POR_ANIO,
-        "eficiencia": "Eficiencia de referencia del JRC según el año atribuido a los módulos, con interpolación lineal entre años de la tabla.",
-        "superficie": "Área de módulos = proyección horizontal / cos(inclinación). Los solapes se disuelven y su reparto energético se pondera por área.",
-        "inclinacion": (
-            f"Se conservan las inclinaciones LiDAR aceptadas. Los valores que faltan se completan con la mediana del uso del edificio si hay al menos {MINIMO_ANGULOS_POR_USO} mediciones, y con la mediana general en los demás casos. Sin mediciones en el lote se usan {INCLINACION}°. El área usa el ángulo exacto y PVGIS el múltiplo de {PASO_INCLINACION_PVGIS}° más próximo."
-            if resultados_lidar is not None else
-            f"LiDAR desactivado. Se usa la referencia fija de {INCLINACION}° en todas las campañas."
-        ),
-        "orientacion": (
-            f"Se usa el azimut LiDAR corregido al norte geográfico. PVGIS recibe el múltiplo de {PASO_ORIENTACION_PVGIS}° más próximo. Si falta un azimut fiable se usa el sur como referencia. La orientación se considera indeterminada por debajo de {INCLINACION_MINIMA_AZIMUT}°."
-            if resultados_lidar is not None else
-            "Orientación fija al sur en todas las campañas."
-        ),
-        "resultados_lidar": ruta_registrada(resultados_lidar) if resultados_lidar is not None else None,
-        "paso_inclinacion_pvgis_grados": PASO_INCLINACION_PVGIS,
-        "paso_orientacion_pvgis_grados": PASO_ORIENTACION_PVGIS,
-        "antiguedad": "El año de referencia es el punto medio del intervalo de aparición cuando está acotado. Con un solo extremo se usa la primera evidencia disponible y se marca la antigüedad como supuesta. La edad real en esos casos puede ser mayor.",
-        "ampliaciones": "El periodo corresponde al emplazamiento. La fecha de ampliaciones o sustituciones de módulos requiere evidencia propia.",
-        "perdidas": f"Se aplica una degradación de {100 * DEGRADACION_ANUAL:g} % anual según la edad y un descuento operativo del 10 %. La sensibilidad usa 8 % y 12 %. Ambos factores se aplican fuera de PVGIS, que se consulta con loss=0.",
-        "limites": "El rango refleja únicamente la sensibilidad a las pérdidas operativas. La estimación también depende de la detección, los ángulos de referencia y la antigüedad atribuida.",
-        "periodo": "Un año completo representativo con los equipos de cada imagen; no la energía realmente generada durante el año del vuelo ni una predicción meteorológica.",
-        "fuentes": FUENTES_HISTORICAS,
-    }
-
-
-def factores_historicos(candidatos, paneles) -> pd.DataFrame:
-    """Calcula la potencia y el envejecimiento por m² de módulo según su época."""
-
-    primeras = paneles.groupby("id_instalacion").anio.min()
-    periodos = candidatos.set_index("id_instalacion")
-    filas = []
-    for identificador, anio in (
-        paneles[["id_instalacion", "anio"]]
-        .drop_duplicates()
-        .itertuples(index=False, name=None)
-    ):
-        periodo = periodos.loc[identificador]
-        hasta = min(float(primeras[identificador]), anio)
-        if pd.notna(periodo.instalacion_hasta):
-            hasta = min(hasta, float(periodo.instalacion_hasta))
-        desde = periodo.instalacion_desde
-        sin_intervalo = (
-            pd.isna(desde)
-            or desde > hasta
-            or periodo.estado_periodo == "revisar_cambio_o_contradiccion"
-        )
-        fecha = hasta if sin_intervalo else (desde + hasta) / 2
-        densidad = float(np.interp(
-            fecha, list(EFICIENCIA_POR_ANIO), list(EFICIENCIA_POR_ANIO.values())
-        ))
-        edad = anio - fecha
-        fila = {
-            "id_instalacion": identificador,
-            "anio": anio,
-            "fecha_desde_modelada": np.nan if sin_intervalo else desde,
-            "fecha_hasta_modelada": hasta,
-            "fecha_instalacion_modelada": fecha,
-            "antiguedad_supuesta": sin_intervalo,
-            "potencia_por_m2_kwp": densidad,
-        }
-        factor_edad = densidad * (1 - DEGRADACION_ANUAL) ** edad
-        for nombre, escenario in ESCENARIOS_HISTORICOS.items():
-            fila[f"factor_{nombre}"] = factor_edad * (1 - escenario["perdidas_operativas_pct"] / 100)
-        filas.append(fila)
-    return pd.DataFrame(filas)
-
-
-def factores_paneles(candidatos, paneles) -> pd.DataFrame:
-    """Combina antigüedad, inclinación y orientación por detección.
-
-    Params:
-        candidatos: Emplazamientos con sus periodos de instalación.
-        paneles: Detecciones con los campos añadidos por incorporar_inclinaciones.
-
-    Returns:
-        pd.DataFrame: Factores energéticos por m² horizontal y ángulos exactos
-            y de consulta para cada escenario, conservando el origen del dato.
-    """
-
-    columnas = ["id_panel", "id_instalacion", "anio", "inclinacion_estimada",
-                "origen_inclinacion", "motivo_inclinacion",
-                "azimut_lidar_grados", "origen_orientacion"]
-    factores = paneles[columnas].merge(
-        factores_historicos(candidatos, paneles), on=["id_instalacion", "anio"],
-        validate="many_to_one",
-    )
-    estimadas = factores.inclinacion_estimada
-    hay_mediciones = estimadas.notna().any()
-    mediana = estimadas.median() if hay_mediciones else INCLINACION
-    usos = (
-        factores.id_instalacion.map(candidatos.set_index("id_instalacion")["uso"])
-        if "uso" in candidatos
-        else pd.Series(index=factores.index, dtype="object")
-    )
-    por_uso = estimadas.groupby(usos).agg(["count", "median"])
-    medianas = por_uso["median"].where(por_uso["count"] >= MINIMO_ANGULOS_POR_USO)
-    referencia_uso = usos.map(medianas)
-    angulos = estimadas.fillna(referencia_uso).fillna(mediana)
-    referencia_general = "mediana_inventario" if hay_mediciones else "referencia_fija"
-    factores["referencia_inclinacion"] = np.select(
-        [estimadas.notna(), referencia_uso.notna()],
-        ["lidar", "mediana_uso"],
-        default=referencia_general,
-    )
-    inclinacion_pvgis = (
-        np.floor(angulos / PASO_INCLINACION_PVGIS + 0.5) * PASO_INCLINACION_PVGIS
-    ).astype(int)
-    orientacion = (factores.azimut_lidar_grados - 180).fillna(ORIENTACION)
-    orientacion = (orientacion + 180) % 360 - 180
-    redondeada = np.floor(orientacion / PASO_ORIENTACION_PVGIS + 0.5) * PASO_ORIENTACION_PVGIS
-    orientacion_pvgis = ((redondeada + 180) % 360 - 180).astype(int).where(inclinacion_pvgis > 0, 0)
-
-    correccion = 1 / np.cos(np.radians(angulos))
-    factores["potencia_por_m2_kwp"] *= correccion
-    for nombre in ESCENARIOS_HISTORICOS:
-        factores[f"inclinacion_{nombre}_grados"] = angulos
-        factores[f"inclinacion_pvgis_{nombre}_grados"] = inclinacion_pvgis
-        factores[f"orientacion_{nombre}_grados"] = orientacion
-        factores[f"orientacion_pvgis_{nombre}_grados"] = orientacion_pvgis
-        factores[f"factor_{nombre}"] *= correccion
-    return factores
-
-
-def rendimientos_historicos(recortes, carpeta: Path) -> pd.DataFrame:
-    """Consulta las geometrías necesarias por municipio y reutiliza la caché.
-
-    Params:
-        recortes: Geometrías municipales con sus ángulos PVGIS por escenario.
-            Sin esos campos se consultan los escenarios uniformes originales.
-        carpeta: Directorio de pvgis_anual.json.
-
-    Returns:
-        pd.DataFrame: Rendimientos anuales por municipio y combinación de ángulos,
-            en kWh/kWp, sin pérdidas operativas ni degradación.
-    """
-
-    cache = carpeta / "pvgis_anual.json"
-    consultas = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
-    recortes = recortes.copy()
-    for nombre in ESCENARIOS_HISTORICOS:
-        for angulo, referencia in (("inclinacion", INCLINACION), ("orientacion", ORIENTACION)):
-            columna = f"{angulo}_pvgis_{nombre}_grados"
-            if columna not in recortes:
-                recortes[columna] = referencia
-    filas = []
-    with requests.Session() as sesion:
-        grupos = list(recortes.groupby("codigo"))
-        for i, (codigo, grupo) in enumerate(grupos, 1):
-            puntos = grupo.geometry.centroid
-            pesos = grupo.geometry.area
-            punto = (
-                gpd.GeoSeries(
-                    gpd.points_from_xy(
-                        [np.average(puntos.x, weights=pesos)],
-                        [np.average(puntos.y, weights=pesos)],
-                    ),
-                    crs=recortes.crs,
-                )
-                .to_crs(4326)
-                .iloc[0]
-            )
-            print(f"PVGIS anual: {codigo} ({i}/{len(grupos)})", flush=True)
-            for angulos in grupo[COLUMNAS_ANGULOS_PVGIS].drop_duplicates().to_dict("records"):
-                fila = {"codigo": codigo, "latitud": punto.y, "longitud": punto.x, **angulos}
-                for nombre, escenario in ESCENARIOS_HISTORICOS.items():
-                    parametros = {
-                        "lat": round(punto.y, 6),
-                        "lon": round(punto.x, 6),
-                        "raddatabase": BASE_RADIACION,
-                        "peakpower": 1,
-                        "loss": 0,
-                        "angle": angulos[f"inclinacion_pvgis_{nombre}_grados"],
-                        "aspect": angulos[f"orientacion_pvgis_{nombre}_grados"],
-                        "pvtechchoice": TECNOLOGIA,
-                        "mountingplace": MONTAJE,
-                        "usehorizon": 1,
-                        "outputformat": "json",
-                    }
-                    clave = json.dumps([URL_PVGIS, parametros], sort_keys=True)
-                    if clave not in consultas:
-                        consultas[clave] = solicitar_pvgis(sesion, "PVcalc", parametros)
-                        carpeta.mkdir(parents=True, exist_ok=True)
-                        guardar_json_atomico(cache, consultas)
-                    fila[f"rendimiento_{nombre}"] = consultas[clave]["outputs"]["totals"][
-                        "fixed"
-                    ]["E_y"]
-                filas.append(fila)
-    return pd.DataFrame(filas)
-
-
-def preparar_energia_historica(candidatos, paneles, recortes, carpeta: Path):
-    """Calcula por detección y municipio, repartiendo los solapes por superficie.
-
-    Params:
-        candidatos: Emplazamientos con periodos de instalación.
-        paneles: Detecciones con su inclinación y procedencia.
-        recortes: Piezas municipales con id_panel, id_instalacion y anio.
-        carpeta: Directorio de resultados y caché PVGIS.
-
-    Returns:
-        pd.DataFrame: Producción por detección y municipio. area_m2 es el área
-            horizontal repartida tras descontar solapes de la misma instalación;
-            superficie_horizontal_m2 conserva el área original de cada pieza.
-    """
-
-    carpeta.mkdir(parents=True, exist_ok=True)
-    factores = factores_paneles(candidatos, paneles)
-    factores.to_csv(carpeta / "factores_energia.csv", index=False)
-    areas = recortes.dissolve(by=["id_panel", "id_instalacion", "anio", "codigo"])
-    areas["area_m2"] = areas.geometry.area
-    claves_area = ["id_instalacion", "anio", "codigo"]
-    uniones = recortes.dissolve(by=claves_area).geometry.area
-    sumas = areas.groupby(level=claves_area).area_m2.sum()
-    reparto = (uniones / sumas).rename("factor_solape")
-    areas = areas.join(reparto, on=claves_area)
-    areas["superficie_horizontal_m2"] = areas.area_m2
-    areas["area_m2"] *= areas.factor_solape
-    tabla = (
-        areas.reset_index()
-        .merge(factores, on=["id_panel", "id_instalacion", "anio"], validate="many_to_one")
-    )
-    rendimiento = rendimientos_historicos(tabla, carpeta)
-    claves = ["codigo", *COLUMNAS_ANGULOS_PVGIS]
-    tabla = tabla.drop(columns="geometry").merge(rendimiento, on=claves, validate="many_to_one")
-    for nombre in ESCENARIOS_HISTORICOS:
-        tabla[f"produccion_{nombre}_mwh"] = (
-            tabla.area_m2
-            * tabla[f"factor_{nombre}"]
-            * tabla[f"rendimiento_{nombre}"]
-            / 1000
-        )
-    tabla["potencia_central_kwp"] = tabla.area_m2 * tabla.potencia_por_m2_kwp
-    tabla["superficie_modulos_m2"] = tabla.area_m2 / np.cos(np.radians(tabla.inclinacion_central_grados))
-    tabla["superficie_antiguedad_supuesta_m2"] = tabla.area_m2.where(
-        tabla.antiguedad_supuesta, 0
-    )
-    tabla.to_csv(carpeta / "energia_paneles.csv", index=False)
-    return tabla
-
-
-def energia_union(superficie_m2, partes: pd.DataFrame) -> dict:
-    """Escala la mezcla de épocas al área disuelta, sin duplicar energía por solapes."""
-
-    if superficie_m2 is None:
-        return dict.fromkeys(TOTALES_ENERGIA)
-    total = partes.area_m2.sum()
-    factor = superficie_m2 / total if total else 0
-    return {
-        columna: float(partes[columna].sum() * factor) for columna in TOTALES_ENERGIA
-    }
-
-
-def configuracion() -> dict:
-    """Reúne todas las hipótesis y la versión de los indicadores de entrada.
-
-    Returns:
-        dict: Hipótesis energéticas y versión de los GeoPackage utilizados.
-    """
-
-    return {
-        "url_pvgis": URL_PVGIS,
-        "version_pvgis": VERSION_PVGIS,
-        "base_radiacion": BASE_RADIACION,
-        "inclinacion_grados": INCLINACION,
-        "orientacion_pvgis_grados": ORIENTACION,
-        "perdidas_pct": PERDIDAS,
-        "tratamiento_antiguedad": "Escenario uniforme del 14 %, con envejecimiento medio implícito; todavía sin periodos individuales. No añadir otra degradación a estos resultados.",
-        "potencia_referencia_kwp": POTENCIA_REFERENCIA_KWP,
-        "tecnologia": TECNOLOGIA,
-        "montaje": MONTAJE,
-        "usar_horizonte_pvgis": bool(USAR_HORIZONTE),
-        "calibracion_test_superficie": "No aplicada: pendiente validar cubiertas y exteriores en el marco territorial de 2023",
-        "densidades_kwp_m2": {
-            clave: densidad for clave, (_, densidad) in ESCENARIOS.items()
-        },
-        "superficies_escenarios": {
-            clave: campo for clave, (campo, _) in ESCENARIOS.items()
-        },
-        "indicadores_entrada": version_indicadores(),
-        "descripcion": (
-            "Potencia pico estimada sobre superficie planimétrica; orientación, "
-            "inclinación y pérdidas homogéneas; medias mensuales y anuales de PVGIS."
-        ),
-    }
-
-
-def cargar_entradas() -> tuple[gpd.GeoDataFrame, dict[str, tuple[float, float]]]:
-    """Comprueba recuentos y calcula posiciones usando todas las máscaras.
-
-    Returns:
-        tuple[gpd.GeoDataFrame, dict[str, tuple[float, float]]]: Municipios y posiciones
-            de consulta ponderadas por superficie detectada.
-
-    Raises:
-        ValueError: Los GeoPackage son incompatibles o sus superficies y recuentos no
-            coinciden.
-    """
-
-    version_indicadores()
-    municipios = gpd.read_file(MUNICIPIOS)
-    edificios = gpd.read_file(
-        EDIFICIOS,
-        where="presencia_fotovoltaica = 1",
-        columns=["codigo_municipal", "superficie_fv_detectada_m2", "geometry"],
-    )
+def angulos(detecciones, inventario, lidar, anio):
+    perfiles = detecciones[["id_deteccion", "geometry"]].copy()
+    perfiles["inclinacion_lidar"] = np.nan
+    perfiles["azimut_lidar"] = np.nan
+    perfiles["estado_lidar"] = "sin_contexto_lidar"
+    if lidar is None:
+        return perfiles.drop(columns="geometry"), None
+    procedencia = json.loads(lidar.with_suffix(".procedencia.json").read_text(encoding="utf-8"))
+    inicio = date.fromisoformat(procedencia["inicio_lidar"] + "-01")
+    fin = date.fromisoformat(procedencia["fin_lidar"] + "-01")
     if (
-        municipios.crs is None
-        or edificios.crs is None
-        or municipios.crs != edificios.crs
+        procedencia["anio"] != anio or inicio.year != anio or fin.year != anio or inicio > fin
+        or procedencia["inventario_sha256"] != huella_archivo(inventario)
+        or procedencia["resumen_sha256"] != huella_archivo(lidar)
     ):
-        raise ValueError("Los dos GeoPackage necesitan el mismo CRS proyectado")
-    if municipios.crs.to_epsg() != 25830:
-        raise ValueError(
-            "Se espera EPSG:25830 para las superficies y la posición ponderada"
-        )
-    municipios["codigo"] = municipios.codigo.astype(str)
-    edificios["codigo_municipal"] = edificios.codigo_municipal.astype(str)
-    if municipios.codigo.duplicated().any():
-        raise ValueError("Los municipios tienen códigos duplicados")
-    detecciones = pd.read_csv(
-        CARPETA / "detecciones_municipios.csv", dtype={"codigo": str}
+        raise ValueError("La procedencia LiDAR no corresponde al inventario y campaña")
+    medidas = pd.read_csv(lidar, dtype={"id_panel": str}).set_index("id_panel")
+    if not medidas.index.is_unique or not medidas.anio.eq(anio).all():
+        raise ValueError("El resumen LiDAR contiene campañas o detecciones incompatibles")
+    if not medidas.index.isin(perfiles.id_deteccion).all():
+        raise ValueError("El resumen LiDAR contiene identificadores ajenos al inventario")
+    indices = perfiles.id_deteccion.map(medidas.motivo)
+    perfiles["estado_lidar"] = indices.fillna("sin_contexto_lidar")
+    aceptadas = medidas[medidas.origen.eq("estimada")]
+    inclinaciones = aceptadas.inclinacion_estimada
+    if not (np.isfinite(inclinaciones) & inclinaciones.between(0, 75)).all():
+        raise ValueError("Hay inclinaciones LiDAR aceptadas fuera del rango físico documentado")
+    perfiles["inclinacion_lidar"] = perfiles.id_deteccion.map(inclinaciones)
+    orientables = perfiles.inclinacion_lidar.ge(5)
+    normales = aceptadas.reindex(perfiles.loc[orientables, "id_deteccion"])[
+        ["normal_x", "normal_y", "normal_z"]
+    ].to_numpy(float)
+    if orientables.any():
+        perfiles.loc[orientables, "azimut_lidar"] = azimut_geografico(perfiles.loc[orientables], normales)
+    return perfiles.drop(columns="geometry"), procedencia
+
+
+def preparar_energia(detecciones, municipios, archivo, lidar, anio, densidad, perdidas, geometria="cubiertas",
+                    *, referencias=None):
+    if not (np.isfinite(densidad) and 0 < densidad <= 1 and 0 <= perdidas < 100):
+        raise ValueError("Densidad STC o pérdidas fuera de rango")
+    perfiles, procedencia = angulos(detecciones, archivo, lidar, anio)
+    piezas = repartir_municipios(detecciones, municipios)
+    puntos = puntos_pvgis(piezas)
+    columnas_epoca = {}
+    if referencias is not None:
+        for epoca, fraccion in fracciones_previas(piezas, referencias["positivos"]).items():
+            columna = f"fraccion_visible_{epoca}"
+            piezas[columna] = fraccion
+            columnas_epoca[columna] = epoca
+        for clase, zona in (("revisada_previa", referencias["revisados"]),
+                            ("ausencia_marcada", referencias["ausencia_marcada"])):
+            fracciones = fracciones_previas(piezas, [(clase, zona)])
+            piezas[f"fraccion_{clase}"] = fracciones[clase]
+    tabla = pd.DataFrame(piezas.drop(columns="geometry")).merge(
+        perfiles, on="id_deteccion", validate="many_to_one",
+    ).join(puntos, on="codigo")
+    tabla["anio"] = anio
+    area_edificios = detecciones.get("area_en_edificios_m2")
+    if area_edificios is None:
+        tabla["en_cubierta"] = False
+    else:
+        cubiertas = detecciones.assign(en_cubierta=area_edificios.ge(detecciones.area / 2))
+        tabla["en_cubierta"] = tabla.id_deteccion.map(cubiertas.set_index("id_deteccion").en_cubierta)
+    tabla, distribucion = aplicar_geometria(tabla, geometria)
+    tabla.attrs["perfiles_cubiertas"] = distribucion
+    tabla.attrs["metodo_geometria"] = geometria
+    tabla["area_modulos_estimada_m2"] = tabla.area_horizontal_m2 / np.cos(np.deg2rad(tabla.inclinacion_aplicada))
+    tabla["area_lidar_m2"] = tabla.area_horizontal_m2.where(tabla.inclinacion_lidar.notna(), 0)
+    tabla["area_azimut_lidar_m2"] = tabla.area_horizontal_m2.where(tabla.azimut_lidar.notna(), 0)
+    for etiqueta, origen in (("distribucion", "distribucion_cubiertas"), ("referencia_plana", "referencia_plana")):
+        tabla[f"area_{etiqueta}_m2"] = tabla.area_horizontal_m2.where(tabla.origen_geometria.eq(origen), 0)
+    tabla["potencia_kwp"] = tabla.area_modulos_estimada_m2 * densidad
+    tabla["perdidas_pct"] = perdidas
+    if referencias is not None:
+        fracciones = tabla[list(columnas_epoca)].rename(columns=columnas_epoca)
+        aplicar_tecnologia(tabla, anio, fracciones)
+    return tabla, procedencia
+
+
+def magnitudes_salida(tabla):
+    return [*MAGNITUDES, "produccion_kwh", *(
+        [*MAGNITUDES_TEC, *(f"produccion_kwh_{e}" for e in ESCENARIOS)]
+        if "area_evidencia_previa_m2" in tabla else []
+    )]
+
+
+def potencias_para_energia(tabla):
+    potencias = {"produccion_kwh": tabla.potencia_kwp}
+    if "area_evidencia_previa_m2" in tabla:
+        factor = (.86 / RETENCION_MEDIA_PVGIS) / (1 - tabla.perdidas_pct / 100)
+        for escenario in ESCENARIOS:
+            potencias[f"produccion_kwh_{escenario}"] = tabla[f"efectiva_kw_{escenario}"] * factor
+    return potencias
+
+
+def agregados(tabla, municipios):
+    base = municipios[["codigo", "municipio"]].copy()
+    if tabla.codigo.eq("fuera").any():
+        base.loc[len(base)] = ["fuera", "Fuera de límites municipales"]
+    grupos = tabla.groupby("codigo")
+    magnitudes = magnitudes_salida(tabla)
+    resultado = base.join(grupos[magnitudes].sum(), on="codigo")
+    resultado["componentes"] = resultado.codigo.map(grupos.id_deteccion.nunique()).fillna(0).astype(int)
+    resultado[magnitudes] = resultado[magnitudes].fillna(0)
+    return resultado
+
+
+def estimar(tabla, cache, solo_cache=False):
+    recursos = dict(consultar(tabla, cache, solo_cache=solo_cache))
+    periodos = {periodo for _, periodo in recursos.values()}
+    if len(periodos) > 1:
+        raise ValueError(f"Se mezclan periodos climáticos de PVGIS: {sorted(periodos)}")
+    filas = [recursos[clave][0] for clave in tabla[CLAVES_PVGIS].itertuples(index=False, name=None)]
+    rendimientos = np.array(filas).reshape(-1, 12)
+    potencias = potencias_para_energia(tabla)
+    tabla = tabla.copy()
+    meses = {}
+    for nombre, potencia in potencias.items():
+        valores = rendimientos * potencia.to_numpy()[:, None]
+        tabla[nombre] = valores.sum(axis=1)
+        mes = pd.DataFrame(valores, columns=range(1, 13)).groupby(tabla.codigo.to_numpy()).sum()
+        meses[nombre] = mes.rename_axis(index="codigo", columns="mes").stack()
+    mensual = pd.DataFrame(meses).reset_index()
+    return tabla, mensual, next(iter(periodos), None)
+
+
+def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salida,
+             inventario, lidar, procedencia_lidar, densidad, perdidas, clima, *, tecnologia=None):
+    resumen = agregados(tabla, municipios)
+    saldo = tabla[magnitudes_salida(tabla)].sum().to_dict()
+    saldo.update(
+        anio=registro["anio"], alcance=registro["alcance"], componentes=len(detecciones),
+        densidad_kwp_por_m2_modulo=densidad, perdidas_pct=perdidas, clima=clima,
+        geometria_sin_lidar=tabla.attrs["metodo_geometria"],
+        cobertura_procesada_m2=float(cobertura.area), area_bruta_m2=float(detecciones.area.sum()),
+        componentes_lidar=int(tabla.loc[tabla.inclinacion_lidar.notna(), "id_deteccion"].nunique()),
+        componentes_azimut=int(tabla.loc[tabla.azimut_lidar.notna(), "id_deteccion"].nunique()),
     )
-    superficies = detecciones.groupby("codigo").area_m2.sum()
-    recuentos = edificios.groupby("codigo_municipal").size()
-    if not np.allclose(
-        municipios.superficie_fv_detectada_total_m2.to_numpy(dtype=float),
-        municipios.codigo.map(superficies).fillna(0).to_numpy(dtype=float),
-        atol=0.01,
-    ) or not np.array_equal(
-        municipios.edificios_con_deteccion.to_numpy(dtype=int),
-        municipios.codigo.map(recuentos).fillna(0).to_numpy(dtype=int),
-    ):
-        raise ValueError(
-            "Las detecciones o recuentos de cubiertas no coinciden con el resumen municipal"
-        )
-    posiciones = {}
-    for codigo, grupo in detecciones.groupby("codigo"):
-        pesos = grupo.area_m2.to_numpy(dtype=float)
-        if np.any(pesos < 0) or pesos.sum() <= 0:
-            raise ValueError(f"Superficies detectadas inválidas en {codigo}")
-        x = np.average(grupo.x, weights=pesos)
-        y = np.average(grupo.y, weights=pesos)
-        punto = (
-            gpd.GeoSeries(gpd.points_from_xy([x], [y]), crs=edificios.crs)
-            .to_crs("EPSG:4326")
-            .iloc[0]
-        )
-        posiciones[codigo] = (float(punto.y), float(punto.x))
-    return municipios, posiciones
-
-
-def preparar_cache(config: dict) -> dict[str, dict]:
-    """Abre una única caché fija y descarta resultados de otra configuración.
-
-    Args:
-        config: Hipótesis energéticas y versión de los indicadores utilizados.
-
-    Returns:
-        dict[str, dict]: Consultas completas recuperadas por código municipal.
-
-    Raises:
-        ValueError: Falta la caché de resultados existentes o contiene una línea dañada.
-    """
-
-    anterior = (
-        json.loads(PRODUCCION_CONFIG.read_text(encoding="utf-8"))
-        if PRODUCCION_CONFIG.is_file()
-        else None
-    )
-    if anterior != config:
-        for ruta in (
-            CACHE,
-            PRODUCCION_MUNICIPAL,
-            PRODUCCION_MENSUAL,
-            (CARPETA / "produccion_horaria_representativa.csv"),
-            SALIDA_GRAFICO,
-        ):
-            ruta.unlink(missing_ok=True)
-        PRODUCCION_CONFIG.write_text(
-            json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-    consultas = {}
-    if CACHE.is_file():
-        with CACHE.open("rb+") as archivo:
-            while True:
-                posicion = archivo.tell()
-                linea = archivo.readline()
-                if not linea:
-                    break
-                try:
-                    registro = json.loads(linea)
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    if archivo.read():
-                        raise ValueError(
-                            "La caché PVGIS contiene una línea dañada"
-                        ) from None
-                    archivo.truncate(posicion)
-                    break
-                consultas[registro["codigo"]] = registro
-    return consultas
-
-
-def guardar_consulta(registro: dict) -> None:
-    """Guarda los rendimientos mensuales consultados para un municipio.
-
-    Args:
-        registro: Consulta PVGIS completa de un municipio.
-    """
-
-    with CACHE.open("a", encoding="utf-8") as archivo:
-        archivo.write(
-            json.dumps(registro, ensure_ascii=False, separators=(",", ":")) + "\n"
-        )
-        archivo.flush()
-        os.fsync(archivo.fileno())
-
-
-def solicitar_pvgis(sesion: requests.Session, servicio: str, parametros: dict) -> dict:
-    """Devuelve el JSON de PVGIS; los errores HTTP o de conexión se propagan."""
-
-    respuesta = sesion.get(f"{URL_PVGIS}/{servicio}", params=parametros, timeout=120)
-    respuesta.raise_for_status()
-    return respuesta.json()
-
-
-def consultar_referencia(
-    sesion: requests.Session,
-    codigo: str,
-    latitud: float,
-    longitud: float,
-) -> dict:
-    """Consulta el rendimiento mensual de un kWp para el escenario regional.
-
-    Args:
-        sesion: Sesión HTTP reutilizada.
-        codigo: Código del municipio.
-        latitud: Latitud WGS84 del punto de consulta.
-        longitud: Longitud WGS84 del punto de consulta.
-
-    Returns:
-        dict: Posición y doce medias mensuales de PVGIS, en kWh/kWp.
-    """
-
-    parametros = {
-        "lat": latitud,
-        "lon": longitud,
-        "raddatabase": BASE_RADIACION,
-        "peakpower": POTENCIA_REFERENCIA_KWP,
-        "loss": PERDIDAS,
-        "angle": INCLINACION,
-        "aspect": ORIENTACION,
-        "pvtechchoice": TECNOLOGIA,
-        "mountingplace": MONTAJE,
-        "usehorizon": USAR_HORIZONTE,
-        "outputformat": "json",
-    }
-
-    datos = solicitar_pvgis(sesion, "PVcalc", parametros)
-    mensual = datos["outputs"]["monthly"]["fixed"]
-    rendimientos = [0.0] * 12
-
-    for fila in mensual:
-        rendimientos[int(fila["month"]) - 1] = float(fila["E_m"])
-
-    if len(mensual) != 12 or not np.isfinite(rendimientos).all():
-        raise ValueError(f"PVGIS no devolvió doce meses válidos para {codigo}")
-
-    return {
-        "codigo": codigo,
-        "latitud": latitud,
-        "longitud": longitud,
-        "rendimientos_mensuales": rendimientos,
-    }
-
-
-def calcular_resultados(
-    municipios: gpd.GeoDataFrame,
-    consultas: dict[str, dict],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Calcula potencia y producción municipal y mensual de los tres escenarios.
-
-    Args:
-        municipios: Superficie detectada por municipio.
-        consultas: Rendimientos mensuales de PVGIS por código municipal.
-
-    Returns:
-        tuple[pd.DataFrame, pd.DataFrame]: Resumen municipal y detalle mensual.
-    """
-
-    filas_municipales = []
-    filas_mensuales = []
-
-    for municipio in municipios.itertuples():
-        codigo = str(municipio.codigo)
-        registro = consultas.get(codigo)
-
-        if municipio.superficie_fv_detectada_total_m2 > 0 and registro is None:
-            raise ValueError(f"Falta la consulta PVGIS del municipio {codigo}")
-
-        rendimientos = registro["rendimientos_mensuales"] if registro else [0.0] * 12
-        fila = {
-            "codigo": codigo,
-            "municipio": municipio.municipio,
-            "superficie_fv_detectada_total_m2": municipio.superficie_fv_detectada_total_m2,
-            "rendimiento_anual_kwh_kwp": sum(rendimientos),
-        }
-
-        potencias = {}
-        for escenario, (campo, densidad) in ESCENARIOS.items():
-            potencia = getattr(municipio, campo) * densidad
-            potencias[escenario] = potencia
-            fila[f"potencia_{escenario}_kwp"] = potencia
-            fila[f"produccion_anual_{escenario}_kwh"] = potencia * sum(rendimientos)
-
-        filas_municipales.append(fila)
-
-        for mes, rendimiento in enumerate(rendimientos, 1):
-            mensual = {
-                "codigo": codigo,
-                "municipio": municipio.municipio,
-                "mes": mes,
-                "rendimiento_mensual_kwh_kwp": rendimiento,
-            }
-            for escenario, potencia in potencias.items():
-                mensual[f"produccion_{escenario}_kwh"] = potencia * rendimiento
-
-            filas_mensuales.append(mensual)
-
-    return pd.DataFrame(filas_municipales), pd.DataFrame(filas_mensuales)
-
-
-def guardar_grafico(municipal: pd.DataFrame, mensual: pd.DataFrame) -> None:
-    """Guarda el escenario regional por mes y los municipios con mayor producción."""
-
-    figura, ejes = plt.subplots(1, 2, figsize=(12, 4.5), layout="constrained")
-    por_mes = mensual.groupby("mes").produccion_central_kwh.sum() / 1_000_000
-
-    ejes[0].bar(por_mes.index, por_mes.values, color="#28796f")
-    ejes[0].set_xticks(range(1, 13))
-    ejes[0].set_xlabel("Mes")
-    ejes[0].set_ylabel("Producción central (GWh/mes)")
-
-    mayores = municipal.nlargest(10, "produccion_anual_central_kwh")
-    ejes[1].barh(
-        mayores.municipio,
-        mayores.produccion_anual_central_kwh / 1_000_000,
-        color="#28796f",
-    )
-    ejes[1].invert_yaxis()
-    ejes[1].set_xlabel("Producción central (GWh/año)")
-    figura.suptitle("Escenario regional uniforme · PVGIS")
-    figura.savefig(SALIDA_GRAFICO, dpi=170)
-    plt.close(figura)
-
-
-def main() -> None:
-    """Calcula escenarios anuales y mensuales desde la inferencia regional terminada."""
-
-    municipios, posiciones = cargar_entradas()
-    consultas = preparar_cache(configuracion())
-
-    with requests.Session() as sesion:
-        for codigo, (latitud, longitud) in posiciones.items():
-            anterior = consultas.get(codigo)
-            if anterior and np.allclose(
-                [anterior["latitud"], anterior["longitud"]],
-                [latitud, longitud],
-                rtol=0,
-                atol=1e-9,
-            ):
-                continue
-
-            print(f"PVGIS: {codigo}", flush=True)
-            registro = consultar_referencia(sesion, codigo, latitud, longitud)
-            guardar_consulta(registro)
-            consultas[codigo] = registro
-
-    municipal, mensual = calcular_resultados(municipios, consultas)
-    municipal.to_csv(PRODUCCION_MUNICIPAL, index=False)
-    mensual.to_csv(PRODUCCION_MENSUAL, index=False)
-    guardar_grafico(municipal, mensual)
-    print(f"Resultados de producción: {CARPETA}")
-    print("Escenario uniforme; no asigna antigüedades a instalaciones.")
-
-
-if __name__ == "__main__":
-    main()
+    detalle = salida / "energia_paneles.csv"
+    with NamedTemporaryFile(dir=salida, delete=False) as archivo:
+        temporal = Path(archivo.name)
+    try:
+        tabla.to_csv(temporal, index=False)
+        sello = huella_archivo(temporal)
+        for ruta in (salida / "horarias").glob("*/procedencia.json"):
+            if json.loads(ruta.read_text(encoding="utf-8"))["detalle_sha256"] != sello:
+                raise ValueError("La salida contiene series de otro cálculo. Use una carpeta diferente.")
+        temporal.replace(detalle)
+    finally:
+        temporal.unlink(missing_ok=True)
+    mensual.to_csv(salida / "produccion_mensual.csv", index=False)
+    resumen.to_csv(salida / "resumen_municipal.csv", index=False)
+    campos_lidar = ["id_deteccion", "estado_lidar", "inclinacion_lidar", "azimut_lidar"]
+    tabla[campos_lidar].drop_duplicates().sort_values("id_deteccion").to_csv(salida / "lidar_publicado.csv", index=False)
+    guardar_json_atomico(salida / "resumen_regional.json", saldo, indent=2)
+    guardar_json_atomico(salida / "procedencia.json", {
+        "anio": registro["anio"], "inventario": ruta_registrada(inventario),
+        "inventario_sha256": huella_archivo(inventario), "inferencia": registro,
+        "detalle_sha256": sello,
+        "tecnologia": tecnologia,
+        "lidar": ruta_registrada(lidar) if lidar is not None else None, "procedencia_lidar": procedencia_lidar,
+        "densidad_kwp_por_m2_modulo": densidad, "perdidas_pct": perdidas,
+        "geometria": {
+            "metodo_sin_lidar": tabla.attrs["metodo_geometria"],
+            "perfiles_cubiertas": tabla.attrs["perfiles_cubiertas"],
+            "criterio_cubierta": "Al menos el 50 % de la huella intersecta edificios CBT de la campaña.",
+            "referencia_plana": "Se usa fuera de la distribución de cubiertas o cuando falta azimut para PVGIS.",
+        },
+        "modulos": "La huella detectada se interpreta como superficie ocupada por módulos. No se conoce el factor de llenado.",
+        "pv": {"url": URL_PVGIS, "base_radiacion": BASE_RADIACION, "periodo": clima, "kwp_referencia": 1,
+               "tecnologia": "crystSi", "montaje": "free", "horizonte": "DEM", "paso_inclinacion": 5,
+               "paso_aspecto": 15, "posicion": "Centro ponderado por área de inferencia original en cada municipio"},
+    }, indent=2)
+    return saldo, resumen

@@ -1,137 +1,121 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fotovoltaica · Cantabria</title>
-  <style>{{MAPA_ESTILOS}}</style>
-  <style>{{ESTILOS}}</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotovoltaica visible en Cantabria</title>
+<style>@@LEAFLET_CSS@@</style><style>@@CSS@@</style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Paneles solares en Cantabria</h1>
-      <p>Superficie y producción estimada a partir de ortofotos.</p>
-    </div>
-    <button id="descargar-resumen" class="exportar" type="button">Resumen municipal</button>
-  </header>
-
-  <main>
-    <nav class="pestanas" aria-label="Secciones" role="tablist">
-      <button id="tab-resumen" class="activo" type="button" role="tab" aria-selected="true" aria-controls="vista-resumen">Mapa y resumen</button>
-      <button id="tab-analisis" type="button" role="tab" aria-selected="false" aria-controls="vista-analisis">Instalaciones y evolución</button>
-    </nav>
-    <div class="modo-datos" aria-label="Datos utilizados">
-      <span>Datos:</span>
-      <button id="inventario" class="activo" type="button">Inventario por campaña</button>
-      <button id="muestra" type="button">Muestra comparable</button>
-    </div>
-    <div class="filtros">
-      <label>Campaña<select id="anio"></select></label>
-      <label>Municipio / territorio<select id="municipio"></select></label>
-      <label>Uso cartográfico · 2023<select id="uso"></select></label>
-      <label>Agrupación<select id="revision"></select></label>
-      <label>Color del mapa<select id="metrica"><option value="superficie_m2">Superficie horizontal · m²</option>
-        <option value="con_mascara">Agrupaciones con paneles</option>
-        <option value="produccion_central_mwh">Producción estimada · MWh/año</option></select></label>
-    </div>
-    <p id="alcance" class="aviso" role="status"></p>
-    <div id="vista-resumen" role="tabpanel" aria-labelledby="tab-resumen">
-    <section id="totales" class="totales" aria-label="Resumen de la selección"></section>
-
-    <section class="tarjeta bloque-energia" aria-label="Producción eléctrica estimada">
-      <div class="titulo-ficha"><div>
-        <h2>Producción eléctrica estimada</h2></div>
-        <button id="descargar-energia" class="exportar" type="button">Descargar energía</button></div>
-      <p id="energia-alcance" class="nota"></p>
-      <div id="energia-totales" class="totales"></div>
-      <p id="energia-edades" class="nota"></p>
-      <details class="supuestos">
-        <summary>Supuestos utilizados y fuentes</summary>
-        <div id="energia-supuestos"></div>
-      </details>
-    </section>
-
-    <div class="espacio-mapa">
-      <section class="tarjeta cartografia" aria-label="Mapa">
-        <div id="mapa"></div>
-        <p class="nota nota-mapa">Municipios y paneles incluidos en el archivo. Puedes activar las ortofotos o el mapa de calles con conexión a Internet.</p>
-        <div class="leyenda">
-          <strong id="leyenda-titulo"></strong><div class="gradiente"></div>
-          <div id="escala" class="escala"></div>
-          <p><i class="sin-datos"></i> Sin superficie disponible <i class="cero"></i> <span id="leyenda-cero">Ausencia observada</span></p>
-          <p id="leyenda-escala">Escala fija entre campañas y filtros; raíz cuadrada para distinguir los valores bajos.</p>
-        </div>
-      </section>
-      <aside class="tarjeta ficha">
-        <div class="titulo-ficha"><h2>Explorar un emplazamiento</h2><button id="cerrar" type="button" aria-label="Cerrar selección">×</button></div>
-        <div id="detalle"><p>Selecciona un punto para ver el detalle por campaña.</p></div>
-        <p class="nota" id="nota-ficha">Acerca el mapa para ver puntos y máscaras. Azul: anotación manual. Ámbar: modelo de 2023. Edificio: contorno violeta; parcela: discontinuo.</p>
-      </aside>
-    </div>
-    </div>
-
-    <div id="vista-analisis" role="tabpanel" aria-labelledby="tab-analisis" hidden>
-      <p id="analisis-regional" class="nota" hidden>La pasada regional de 2023 contiene máscaras. Selecciona una campaña anterior o la muestra comparable para consultar el seguimiento por instalación.</p>
-      <div id="analisis-historico">
-      <p class="nota">Se agrupan los conjuntos atribuidos al mismo edificio y las coincidencias entre campañas. Compartir parcela no los une. Una agrupación puede requerir separar instalaciones independientes o reunir varias cubiertas; los conjuntos sin edificio se conservan. La tabla usa superficie horizontal y el gráfico de tamaños corrige la inclinación.</p>
-      <section id="resumen-instalaciones" class="totales" aria-label="Distribución de las instalaciones"></section>
-      <section class="graficos analisis-graficos">
-        <article class="tarjeta">
-          <h2>Superficie de módulos por emplazamiento</h2>
-          <div id="tamanos"></div>
-          <p id="tamanos-nota" class="nota"></p>
-        </article>
-        <article class="tarjeta">
-          <h2>Uso cartográfico de la edificación</h2>
-          <div id="usos"></div>
-          <p id="usos-nota" class="nota"></p>
-        </article>
-        <article class="tarjeta">
-          <h2>Atribución a edificios</h2>
-          <div id="soportes"></div>
-          <p class="nota">Se comprueba el conjunto de paneles de esta campaña. Una coincidencia parcial o dudosa necesita revisión. Sin coincidencia cartográfica puede ser terreno o una cubierta ausente de la cartografía.</p>
-        </article>
-      </section>
-    <section class="graficos">
-      <article class="tarjeta">
-        <h2 id="evolucion-titulo">Superficie observada</h2><div id="evolucion"></div><p id="cohorte" class="nota"></p></article>
-      <article class="tarjeta">
-        <h2>Intervalo de aparición</h2><div id="periodos"></div><p id="periodos-nota" class="nota"></p></article>
-      <article class="tarjeta">
-        <div class="titulo-ficha"><h2>Cambio de superficie</h2><select id="intervalo" aria-label="Intervalo del cambio">
-          </select></div>
-        <div id="cambios"></div><p id="cambios-nota" class="nota"></p></article>
-    </section>
-      <section class="tarjeta listado">
-        <div class="titulo-ficha">
-          <h2>Datos por instalación y campaña</h2>
-          <button id="descargar-instalaciones" type="button">Descargar selección</button>
-        </div>
-        <label>Buscar por identificador o municipio<input id="buscar-instalacion" type="search" placeholder="Identificador o municipio"></label>
-        <div class="tabla-datos">
-          <table><thead><tr><th>Identificador / municipio</th><th>Uso cartográfico</th><th>Estado / fuente</th><th>Superficie · m²</th></tr></thead><tbody id="tabla-instalaciones"></tbody></table>
-        </div>
-        <div class="paginacion"><span id="filas-instalaciones"></span><div>
-          <button id="pagina-anterior" type="button">Anterior</button>
-          <button id="pagina-siguiente" type="button">Siguiente</button>
-        </div></div>
-      </section>
-    </div>
-
-    </div>
-
-    <details class="metodologia tarjeta">
-      <summary>Datos y método</summary>
-      <p>Inventario seleccionado para seguimiento, inicialmente centrado en cubiertas. Se conserva la procedencia de cada superficie: dibujo manual o estimación del modelo. Un dato desconocido queda vacío. CBT23 y las parcelas son referencias de 2023, también para las campañas antiguas.</p>
-      <p>Los totales de superficie disuelven los solapes y se recortan a los límites municipales. Los recuentos se asignan por un punto interior de cada agrupación. Las distribuciones muestran el área de cada agrupación, no su reparto entre municipios.</p>
-      <p>La muestra comparable mantiene las mismas agrupaciones con áreas revisadas en todas las campañas disponibles para esa comparación. Los intervalos van desde la última ausencia hasta la primera presencia; no indican un año exacto ni fechan ampliaciones. Las diferencias de área excluyen estimaciones del modelo y observaciones no comparables.</p>
-      <p>Este archivo incluye datos, mapa de municipios, paneles, gráficos y descargas. Se puede abrir sin el repositorio y sin conexión. Las ortofotos y el mapa de calles son fondos opcionales que requieren Internet. Fuentes: Gobierno de Cantabria, CBT23/LULC23, Catastro e IGN/CNIG.</p>
-    </details>
-  </main>
-  <footer>Datos: Gobierno de Cantabria · IGN/CNIG · Dirección General del Catastro</footer>
-  <script id="datos" type="application/json">{{DATOS}}</script>
-  <script>{{MAPA_CODIGO}}</script>
-  <script>{{CODIGO}}</script>
+<main>
+<header>
+<h1>Fotovoltaica visible en Cantabria</h1>
+<nav class="anclas" aria-label="Secciones del panel"><a href="#visor">Campañas y totales</a><a href="#catalogo">Explorar registros</a><a href="#resultados">Resultados de 2023</a></nav>
+</header>
+<p id="estado-panel" role="status">Preparando los datos del visor…</p>
+<noscript>Activa JavaScript para consultar el mapa y los indicadores.</noscript>
+<section id="visor" class="mapa" aria-label="Mapa interactivo de campañas">
+<div class="cabecera-seccion"><h2>Visor de campañas</h2><button id="vista-regional" type="button">Volver a la región</button></div>
+<div class="controles">
+<label>Campaña<select id="anio"></select></label>
+<label>Municipio<select id="municipio"><option value="">Toda Cantabria</option></select></label>
+<label>Fondo<select id="fondo"><option value="ortofoto">Ortofoto de la campaña</option><option value="calles">Mapa de calles</option><option value="sin-fondo">Sin fondo · local</option></select></label>
+<label>Color municipal<select id="indicador"><option value="area_horizontal_m2">Superficie detectada</option><option value="densidad_m2_km2">Densidad por km² procesado</option><option value="potencia_kwp">Potencia pico DC</option><option value="produccion_kwh">Producción climatológica</option><option value="componentes">Componentes U-Net</option></select></label>
+</div>
+<div id="resumen-campania" aria-label="Totales de la campaña seleccionada"></div>
+<div class="capas" aria-label="Capas del mapa">
+<label><input type="checkbox" id="ver-mascaras" checked> Máscaras</label>
+<label><input type="checkbox" id="ver-puntos" checked> Puntos</label>
+<label><input type="checkbox" id="ver-ventanas" checked> Recortes revisados</label>
+<label><input type="checkbox" id="ver-contexto" checked> Edificio y parcela de 2023</label>
+</div>
+<p id="alcance" role="status"></p>
+<div class="visor-cuadricula">
+  <div id="mapa" aria-label="Mapa de Cantabria"></div>
+  <aside id="detalle" aria-label="Ficha del emplazamiento">
+    <div class="cabecera-seccion"><h3>Emplazamiento</h3><button id="cerrar-ficha" type="button" hidden>Cerrar</button></div>
+    <div id="ficha" aria-live="polite"></div>
+  </aside>
+</div>
+<div id="escala" class="escala" aria-label="Escala municipal"></div>
+<p id="nota-densidad" class="nota" hidden>El color divide los m² de huella horizontal entre los km² procesados dentro del municipio. El gris indica que no hay cobertura procesada. Consulta el porcentaje cubierto al señalar un municipio. La distancia entre colores usa intervalos desiguales.</p>
+<p id="leyenda" class="nota"></p>
+<p id="estado-fondo" class="nota" role="status" hidden></p>
+<section id="comparar" hidden aria-labelledby="titulo-comparacion">
+  <div class="cabecera-seccion"><h3 id="titulo-comparacion">El mismo recorte en cada campaña</h3><label><input type="checkbox" id="mascaras-recorte" checked> Superponer máscaras</label></div>
+  <p class="nota">Vistas de las ortofotos oficiales en línea con la misma extensión. Los recortes del servicio pueden diferir de los originales en resolución o mosaico. Las máscaras conservan la fuente de cada campaña.</p>
+  <div id="recortes"></div>
+</section>
+</section>
+<section id="catalogo" aria-labelledby="titulo-catalogo">
+  <div class="cabecera-seccion"><h2 id="titulo-catalogo">Explorar registros</h2><button id="exportar-registros" type="button">Descargar selección CSV</button></div>
+  <div class="controles">
+    <label>Buscar por ID o municipio<input type="search" id="buscar-registro"></label>
+    <label id="filtro-observacion">Observación<select id="estado-registro"><option value="">Todas</option><option value="positiva">Paneles anotados</option><option value="ausente">Ausencia anotada</option></select></label>
+    <label id="filtro-uso">Uso cartográfico<select id="uso-registro"><option value="">Todos</option><option value="sin-uso">Sin uso asociado</option></select></label>
+    <label id="filtro-comun"><input type="checkbox" id="solo-comunes"> Solo recortes revisados en 2014, 2017 y 2020</label>
+  </div>
+  <div id="desglose" class="nota"></div>
+  <details id="comparacion-manual" hidden>
+    <summary>Comparar observaciones en los mismos recortes</summary>
+    <label>Intervalo <select id="intervalo-manual"><option value="2014,2017">2014 → 2017</option><option value="2017,2020">2017 → 2020</option><option value="2014,2020">2014 → 2020</option></select></label>
+    <div id="comparacion-observada" class="nota"></div>
+<p class="nota">Se cuentan recortes de la muestra revisados manualmente en ambos vuelos. El municipio, la búsqueda y el filtro de recortes comunes acotan la selección. Cada cifra describe un cambio de observación en esos lugares. Para atribuir un cambio físico, abre el recorte y compara las imágenes.</p>
+  </details>
+  <div class="tabla"><table><thead><tr><th>Municipio y registro</th><th>Observación / uso cartográfico</th><th>Superficie de la máscara (m²)</th></tr></thead><tbody id="registros"></tbody></table></div>
+  <div class="paginacion"><span id="paginas" aria-live="polite"></span><div><button id="pagina-anterior" type="button">Anterior</button> <button id="pagina-siguiente" type="button">Siguiente</button></div></div>
+</section>
+<section id="resultados" aria-labelledby="titulo-resultados">
+<h2 id="titulo-resultados">Resultados regionales de 2023</h2>
+<p id="campania"></p>
+<div id="totales" aria-label="Resumen regional"></div>
+<p id="hipotesis"></p>
+</section>
+<section>
+<h2 id="titulo-mensual">Producción media por mes</h2>
+<div id="meses" aria-label="Producción climatológica mensual"></div>
+<p id="horarias"></p>
+<section id="perfil-horario" hidden aria-labelledby="titulo-horas">
+  <div class="cabecera-seccion"><h3 id="titulo-horas">Perfil de un día medio</h3><label>Mes <select id="mes-horario"></select></label></div>
+  <div id="grafico-horas"></div>
+  <p class="nota">Potencia media estimada para cada hora UTC con la meteorología del año. La escala vertical se mantiene entre meses para el mismo territorio.</p>
+</section>
+</section>
+<section id="tecnologia" hidden>
+<h2>Antigüedad y escenarios tecnológicos</h2>
+<p id="resultado-tecnologico"></p>
+<label for="evidencia-previa">Superficie con una anotación positiva anterior</label>
+<meter id="evidencia-previa" min="0" max="100" value="0"></meter>
+<span id="fraccion-previa"></span>
+<div class="tabla"><table>
+<thead><tr><th>Supuesto</th><th>Nominal (MWp)</th><th>Equivalente DC (MW)</th><th>Climatología (GWh/año)</th></tr></thead>
+<tbody id="escenarios-tecnologicos"></tbody>
+</table></div>
+</section>
+<section>
+<h2>Resultados municipales</h2>
+<label for="filtro">Filtrar por municipio</label>
+<input type="search" id="filtro" placeholder="Nombre del municipio">
+<div class="tabla"><table><thead><tr><th>Municipio</th><th>Componentes</th><th>Área horizontal (ha)</th><th>Cobertura (km²)</th><th>Densidad (m²/km² procesado)</th><th>Potencia (MWp)</th><th>Producción (GWh/año)</th></tr></thead><tbody id="municipios"></tbody></table></div>
+</section>
+<footer>Ortofotografía IGN/CNIG y Gobierno de Cantabria. Rendimiento solar calculado con PVGIS del Joint Research Centre.</footer>
+</main>
+<script>@@LEAFLET_JS@@</script>
+<script id="datos-panel" type="application/octet-stream">@@DATOS@@</script>
+<script>
+async function iniciarPanel() {
+  const carga = document.getElementById("datos-panel");
+  const bytes = Uint8Array.from(atob(carga.textContent), c => c.charCodeAt(0));
+  carga.remove();
+  const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const DATOS = await new Response(json).json();
+  @@JS@@
+  document.getElementById("estado-panel").hidden = true;
+}
+iniciarPanel().catch(error => {
+  console.error(error);
+  document.getElementById("estado-panel").textContent = "No se pudo abrir el panel. Usa un navegador actualizado y vuelve a cargar el archivo.";
+});
+</script>
 </body>
 </html>

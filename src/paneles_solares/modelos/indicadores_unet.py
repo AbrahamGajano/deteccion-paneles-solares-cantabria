@@ -1,4 +1,4 @@
-"""Conserva detecciones territoriales U-Net y describe su contexto geográfico."""
+﻿"""Conserva detecciones territoriales U-Net y describe su contexto geográfico."""
 
 import argparse
 import hashlib
@@ -14,11 +14,13 @@ import rasterio
 import torch
 from rasterio.features import rasterize, shapes
 from rasterio.windows import Window
-from shapely import clip_by_rect, union_all
+from shapely import union_all
 from shapely.geometry import box, shape
+from paneles_solares.datos.inventario import superficies_cubiertas
 from torch import nn
 
 from paneles_solares.geografia.catastro import relacionar
+from paneles_solares.geografia.ortofotos import comprobar_metadatos, divisor_rgb, rejilla_tesela
 from paneles_solares.modelos.unet import (
     TAM_ENTRADA,
     UMBRAL,
@@ -44,8 +46,6 @@ MUNICIPIOS = MUNICIPIOS_CANTABRIA
 SALIDA = INDICADORES_UNET
 
 LOTE = 4
-RESOLUCION_PNOA_M = 0.15
-FACTOR_CALIBRACION_TEST = 0.9246  # Sesgo global de superficie del test: -7,54 %.
 
 
 def cargar_datos(pesos: Path = PESOS_UNET) -> tuple[pd.DataFrame, gpd.GeoDataFrame, gpd.GeoDataFrame]:
@@ -90,7 +90,7 @@ def cargar_datos(pesos: Path = PESOS_UNET) -> tuple[pd.DataFrame, gpd.GeoDataFra
     return indice, edificios, municipios
 
 
-def comprobar_ortofotos(indice: pd.DataFrame, crs: object, ortofotos: Path = PNOA) -> dict[str, object]:
+def comprobar_ortofotos(indice: pd.DataFrame, crs: object, ortofotos: Path = PNOA, metadatos=None) -> dict[str, object]:
     """Valida las ortofotos y conserva sus extensiones para resolver solapes.
 
     Args:
@@ -113,29 +113,17 @@ def comprobar_ortofotos(indice: pd.DataFrame, crs: object, ortofotos: Path = PNO
         if not ruta.is_file():
             raise FileNotFoundError(ruta)
         with rasterio.open(ruta) as tif:
-            if (
-                tif.crs != crs
-                or tif.count < 3
-                or any(tipo != "uint8" for tipo in tif.dtypes[:3])
-            ):
-                raise ValueError(f"CRS o canales RGB incompatibles: {ruta}")
-            if (
-                tif.transform.a <= 0
-                or tif.transform.e >= 0
-                or tif.transform.b != 0
-                or tif.transform.d != 0
-                or not np.allclose(tif.res, (RESOLUCION_PNOA_M, RESOLUCION_PNOA_M))
-            ):
-                raise ValueError(
-                    f"Se espera una ortofoto norte-arriba de 0,15 m: {ruta}"
-                )
+            if tif.crs != crs:
+                raise ValueError(f"CRS incompatible: {ruta}")
+            divisor_rgb(tif, (metadatos or {}).get(nombre))
+            tam = rejilla_tesela(tif)
             if (
                 (filas["fila"] < 0).any()
                 or (filas["columna"] < 0).any()
                 or (filas["fila"] + filas["alto"] > tif.height).any()
                 or (filas["columna"] + filas["ancho"] > tif.width).any()
                 or (filas[["ancho", "alto"]] <= 0).any().any()
-                or (filas[["ancho", "alto"]] > TAM_ENTRADA).any().any()
+                or (filas[["ancho", "alto"]] > tam).any().any()
             ):
                 raise ValueError(f"Hay ventanas fuera de la ortofoto: {ruta}")
             extensiones[nombre] = box(*tif.bounds)
@@ -185,7 +173,7 @@ def asociar_municipios(
 
 
 def predecir_lote(
-    modelo: nn.Module, dispositivo: torch.device, imagenes: list[np.ndarray]
+    modelo: nn.Module, dispositivo: torch.device, imagenes: list[np.ndarray], tam=TAM_ENTRADA
 ) -> list[np.ndarray]:
     """Aplica la normalización y el umbral de evaluar_unet.py.
 
@@ -200,15 +188,21 @@ def predecir_lote(
     """
 
     tamanos = [imagen.shape[:2] for imagen in imagenes]
-    preparadas = np.zeros((len(imagenes), TAM_ENTRADA, TAM_ENTRADA, 3), dtype=np.float32)
+    preparadas = np.zeros((len(imagenes), tam, tam, 3), dtype=np.float32)
     for indice, (imagen, (alto, ancho)) in enumerate(zip(imagenes, tamanos)):
         preparadas[indice, :alto, :ancho] = imagen.astype(np.float32)
     preparadas = normalizar_rgb(preparadas)
     tensor = torch.from_numpy(np.ascontiguousarray(preparadas.transpose(0, 3, 1, 2)))
     with torch.inference_mode():
-        probabilidades = (
-            torch.sigmoid(modelo(tensor.to(dispositivo)))[:, 0].cpu().numpy()
-        )
+        tensor = tensor.to(dispositivo)
+        if tam != TAM_ENTRADA:
+            tensor = torch.nn.functional.interpolate(tensor, size=(TAM_ENTRADA, TAM_ENTRADA),
+                                                     mode="bilinear", align_corners=False)
+        probabilidades = torch.sigmoid(modelo(tensor))
+        if tam != TAM_ENTRADA:
+            probabilidades = torch.nn.functional.interpolate(probabilidades, size=(tam, tam),
+                                                              mode="bilinear", align_corners=False)
+        probabilidades = probabilidades[:, 0].cpu().numpy()
     return [
         probabilidades[i, :alto, :ancho] >= UMBRAL
         for i, (alto, ancho) in enumerate(tamanos)
@@ -220,17 +214,17 @@ def acumular_ventana(
     transformacion: object,
     zona: object,
     edificios: gpd.GeoDataFrame,
-    pixeles: np.ndarray,
+    area_detectada: np.ndarray,
     superficie_cubierta: np.ndarray,
 ) -> None:
-    """Cuenta cada píxel en un único edificio y registra el área cubierta.
+    """Cuenta el área de cada píxel en un único edificio y registra el área cubierta.
 
     Args:
         mascara: Máscara binaria de paneles.
         transformacion: Transformación afín de píxeles a coordenadas métricas.
         zona: Parte de la ventana que todavía no se ha contado.
         edificios: Geometrías e indicadores de edificios.
-        pixeles: Recuento acumulado de píxeles predichos por edificio.
+        area_detectada: Superficie de píxeles predichos por edificio, en m².
         superficie_cubierta: Superficie de cubierta cubierta por las ventanas, en m².
     """
 
@@ -260,7 +254,7 @@ def acumular_ventana(
         )
         mascara = mascara & dentro.astype(bool)
     cantidades = np.bincount(etiquetas[mascara], minlength=len(posiciones) + 1)[1:]
-    np.add.at(pixeles, posiciones, cantidades)
+    np.add.at(area_detectada, posiciones, cantidades * abs(transformacion.determinant))
 
 
 def limitar_a_cobertura(tif, ventana, imagen, mascara, zona):
@@ -318,6 +312,7 @@ def procesar_teselas(
     referencia: dict | None = None,
     ortofotos: Path = PNOA,
     anio: int = 2023,
+    metadatos=None,
 ) -> tuple[np.ndarray, np.ndarray, gpd.GeoDataFrame, object]:
     """Infiere por lotes y permite reanudar desde la última hoja guardada.
 
@@ -335,7 +330,7 @@ def procesar_teselas(
             y geometría del territorio realmente procesado.
     """
 
-    pixeles = np.zeros(len(edificios), dtype=np.int64)
+    area_detectada = np.zeros(len(edificios), dtype=np.float64)
     superficie_cubierta = np.zeros(len(edificios), dtype=np.float64)
     procesadas = 0
     detecciones = []
@@ -347,7 +342,7 @@ def procesar_teselas(
             estado = pickle.load(archivo)
         if estado["referencia"] != referencia:
             raise ValueError(f"El avance corresponde a otras entradas o código: {avance}")
-        pixeles = estado["pixeles"]
+        area_detectada = estado["area_detectada"]
         superficie_cubierta = estado["superficie_cubierta"]
         detecciones = estado["detecciones"]
         coberturas = estado["coberturas"]
@@ -369,6 +364,8 @@ def procesar_teselas(
             zona_hoja = zona_hoja.intersection(territorio)
         zonas_procesadas = []
         with rasterio.open(ortofotos / nombre) as tif:
+            tam = rejilla_tesela(tif)
+            divisor = divisor_rgb(tif, (metadatos or {}).get(nombre))
             for inicio in range(0, len(filas), LOTE):
                 lote = filas.iloc[inicio : inicio + LOTE]
                 ventanas = [
@@ -385,7 +382,9 @@ def procesar_teselas(
                         np.moveaxis(tif.read([1, 2, 3], window=ventanas[i]), 0, -1)
                         for i in activas
                     ]
-                    mascaras = predecir_lote(modelo, dispositivo, imagenes)
+                    rgb = ([np.rint(imagen / divisor).astype(np.uint8) for imagen in imagenes]
+                           if divisor != 1 else imagenes)
+                    mascaras = predecir_lote(modelo, dispositivo, rgb, tam)
                     for i, mascara, imagen in zip(activas, mascaras, imagenes):
                         transformacion = tif.window_transform(ventanas[i])
                         mascara, zona = limitar_a_cobertura(
@@ -403,7 +402,7 @@ def procesar_teselas(
                             transformacion,
                             zona,
                             edificios,
-                            pixeles,
+                            area_detectada,
                             superficie_cubierta,
                         )
                 procesadas += len(lote)
@@ -422,7 +421,7 @@ def procesar_teselas(
             avance.parent.mkdir(parents=True, exist_ok=True)
             estado = {
                 "referencia": referencia,
-                "pixeles": pixeles,
+                "area_detectada": area_detectada,
                 "superficie_cubierta": superficie_cubierta,
                 "detecciones": detecciones,
                 "coberturas": coberturas,
@@ -446,17 +445,17 @@ def procesar_teselas(
     detecciones = gpd.GeoDataFrame(
         detecciones, columns=columnas, geometry="geometry", crs=edificios.crs
     )
-    return pixeles, superficie_cubierta, detecciones, union_all(coberturas)
+    return area_detectada, superficie_cubierta, detecciones, union_all(coberturas)
 
 
 def calcular_edificios(
-    edificios: gpd.GeoDataFrame, pixeles: np.ndarray, superficie_cubierta: np.ndarray
+    edificios: gpd.GeoDataFrame, area_detectada: np.ndarray, superficie_cubierta: np.ndarray
 ) -> gpd.GeoDataFrame:
     """Conserva unidades observadas, incluida cobertura parcial, y sus áreas.
 
     Args:
         edificios: Geometrías e indicadores de edificios.
-        pixeles: Recuento acumulado de píxeles predichos por edificio.
+        area_detectada: Superficie de píxeles predichos por edificio, en m².
         superficie_cubierta: Superficie de cubierta cubierta por las ventanas, en m².
 
     Returns:
@@ -476,14 +475,11 @@ def calcular_edificios(
     resultado["superficie_observada_m2"] = superficie_cubierta[observados]
     resultado["fraccion_observada"] = np.minimum(
         superficie_cubierta[observados] / resultado.superficie_cubierta_m2, 1)
-    resultado["superficie_fv_detectada_m2"] = pixeles[observados] * RESOLUCION_PNOA_M**2
-    resultado["superficie_fv_corregida_test_m2"] = (
-        resultado.superficie_fv_detectada_m2 / FACTOR_CALIBRACION_TEST
-    )
+    resultado["superficie_fv_detectada_m2"] = area_detectada[observados]
     resultado["porcentaje_cubierta_ocupado"] = (
         100 * resultado.superficie_fv_detectada_m2 / resultado.superficie_cubierta_m2
     )
-    resultado["presencia_fotovoltaica"] = pixeles[observados] > 0
+    resultado["presencia_fotovoltaica"] = area_detectada[observados] > 0
     return resultado.drop(columns="index_right", errors="ignore")
 
 
@@ -505,10 +501,6 @@ def resumir_municipios(
         edificios_analizados=("id_edificio", "size"),
         edificios_con_deteccion=("presencia_fotovoltaica", "sum"),
         superficie_fv_detectada_total_m2=("superficie_fv_detectada_m2", "sum"),
-        superficie_fv_corregida_test_total_m2=(
-            "superficie_fv_corregida_test_m2",
-            "sum",
-        ),
         superficie_cubiertas_analizadas_m2=("superficie_observada_m2", "sum"),
     )
     positivos = edificios.loc[edificios.presencia_fotovoltaica]
@@ -522,7 +514,6 @@ def resumir_municipios(
     cantidades = ["edificios_analizados", "edificios_con_deteccion"]
     superficies = [
         "superficie_fv_detectada_total_m2",
-        "superficie_fv_corregida_test_total_m2",
         "superficie_cubiertas_analizadas_m2",
     ]
     resumen[cantidades] = resumen[cantidades].fillna(0).astype(int)
@@ -593,16 +584,6 @@ def comparar_cobertura(detecciones, edificios):
     ])
 
 
-def superficies_cubiertas(geometrias, cobertura) -> list[float]:
-    """Mide la cobertura por municipio limitando cada intersección a su entorno."""
-    superficies = []
-    for geometria in geometrias:
-        local = clip_by_rect(cobertura, *geometria.bounds)
-        # El recorte rápido puede generar geometrías inválidas en el borde.
-        superficies.append(geometria.intersection(local if local.is_valid else cobertura).area)
-    return superficies
-
-
 def guardar_detecciones(detecciones, edificios, municipios, cobertura, contexto=None):
     """Publica máscaras vectoriales, contexto y superficies sin filtro catastral."""
     parcelas = gpd.read_file(EDIFICIOS, layer="parcelas", bbox=cobertura.bounds)
@@ -654,7 +635,6 @@ def guardar_detecciones(detecciones, edificios, municipios, cobertura, contexto=
     municipios["superficie_fv_detectada_total_m2"] = municipios.codigo.map(superficies).fillna(0)
     # Se conserva la calibración anterior solo para los indicadores de cubierta.
     # La superficie exterior no dispone de una calibración independiente.
-    municipios["superficie_fv_corregida_test_total_m2"] = np.nan
     print("Calculando cobertura por municipio…", flush=True)
     municipios["superficie_territorio_procesado_m2"] = superficies_cubiertas(
         municipios.geometry, cobertura
@@ -680,8 +660,13 @@ def main() -> None:
     parser.add_argument("--ortofotos", type=ruta_proyecto, default=PNOA)
     parser.add_argument("--pesos", type=ruta_proyecto, default=PESOS_UNET)
     parser.add_argument("--anio", type=int, default=2023)
+    parser.add_argument("--metadatos-ortofoto", type=ruta_proyecto)
     parser.add_argument("--salida", type=ruta_proyecto)
     args = parser.parse_args()
+    if args.anio != 2023 and args.metadatos_ortofoto is None:
+        parser.error("Indica --metadatos-ortofoto para verificar el año de adquisición")
+    fuente = (comprobar_metadatos(args.ortofotos, args.metadatos_ortofoto, args.anio)
+              if args.metadatos_ortofoto else None)
     INDICE, EDIFICIOS = args.indice, args.catastro
     destino = args.salida or (
         ruta_proyecto(f"runs/prueba_{args.anio}/indicadores") if args.bbox or args.limite else SALIDA
@@ -711,7 +696,8 @@ def main() -> None:
         if args.limite < 1:
             parser.error("El límite debe ser positivo")
         indice = indice.head(args.limite)
-    extensiones = comprobar_ortofotos(indice, edificios.crs, args.ortofotos)
+    metadatos = fuente["hojas"] if fuente else None
+    extensiones = comprobar_ortofotos(indice, edificios.crs, args.ortofotos, metadatos)
     edificios = asociar_municipios(edificios, municipios)
     dispositivo = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     modelo = cargar_modelo(args.pesos, dispositivo)
@@ -723,6 +709,9 @@ def main() -> None:
         "modelo_sha256": huella_archivo(args.pesos),
         "anio": args.anio,
         "ortofotos": str(args.ortofotos),
+        "adquisicion": fuente,
+        "archivos_tiff": {nombre: [ruta.stat().st_size, ruta.stat().st_mtime_ns]
+                         for nombre in sorted(extensiones) for ruta in [args.ortofotos / nombre]},
         "catastro_sha256": huella_archivo(EDIFICIOS),
         "municipios_sha256": huella_archivo(MUNICIPIOS),
         "indice_sha256": huella_archivo(INDICE),
@@ -732,15 +721,15 @@ def main() -> None:
     avance = None
     if not (args.bbox or args.limite):
         avance = destino.with_name(f".{destino.name}_avance") / "estado.pkl"
-    pixeles, superficie_cubierta, detecciones, cobertura = procesar_teselas(
+    area_detectada, superficie_cubierta, detecciones, cobertura = procesar_teselas(
         indice, edificios, extensiones, modelo, dispositivo, territorio, avance, referencia,
-        ortofotos=args.ortofotos, anio=args.anio,
+        ortofotos=args.ortofotos, anio=args.anio, metadatos=metadatos,
     )
     fin_inferencia = time.perf_counter()
     segundos_inferencia = fin_inferencia - inicio
     if avance is not None:
         segundos_inferencia = json.loads(avance.with_suffix(".json").read_text(encoding="utf-8"))["segundos"]
-    resultado_edificios = calcular_edificios(edificios, pixeles, superficie_cubierta)
+    resultado_edificios = calcular_edificios(edificios, area_detectada, superficie_cubierta)
     resultado_municipios = resumir_municipios(resultado_edificios, municipios)
     SALIDA = destino.with_name(f".{destino.name}_preparando")
     SALIDA.mkdir(parents=True, exist_ok=True)

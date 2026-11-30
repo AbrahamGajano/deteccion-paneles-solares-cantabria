@@ -1,4 +1,4 @@
-"""Estima inclinaciones compatibles con cubierta y registra los casos asumidos."""
+﻿"""Estima inclinaciones compatibles con cubierta y registra los casos asumidos."""
 
 import argparse
 import ctypes
@@ -19,7 +19,7 @@ from paneles_solares.lidar.ajuste_planos import (
     decidir_inclinacion,
     distancias_al_plano,
 )
-from paneles_solares.lidar.preparar_revision import inventariar_casos, leer_nubes
+from paneles_solares.lidar.preparar_revision import leer_nubes
 from paneles_solares.rutas import ruta_proyecto
 
 CARPETA = ruta_proyecto("data/lidar/prueba_pueblos_20261105/revision")
@@ -464,9 +464,6 @@ def main() -> None:
     seleccion = parser.add_mutually_exclusive_group()
     seleccion.add_argument("--panel", help="ID concreto; por defecto procesa la primera fila.")
     seleccion.add_argument("--todos", action="store_true", help="Procesa todos los casos elegidos.")
-    seleccion.add_argument("--cantabria", action="store_true", help="Procesa el inventario completo desde los recortes parciales.")
-    parser.add_argument("--preparacion", type=Path, default=ruta_proyecto("data/lidar/preparacion"))
-    parser.add_argument("--recortes", type=Path, default=ruta_proyecto("data/lidar/recortes_parciales"))
     parser.add_argument("--limite", type=int, default=0, help="Máximo de casos; 0 = toda la selección.")
     parser.add_argument("--reanudar", action="store_true", help="Reutiliza casos que ya tienen un resumen JSON con contenido.")
     parser.add_argument("--revisados", action="store_true", help="Selecciona solo formularios no vacíos.")
@@ -505,23 +502,17 @@ def main() -> None:
         parser.error("Los límites angulares deben estar entre 0 y 90 grados.")
     if not 0 <= args.inclinacion_predeterminada < 90 or args.anillo_maximo < args.anillo:
         parser.error("Revisa la inclinación predeterminada (0 a menos de 90) y anillo-maximo >= anillo.")
-    if args.limite < 0 or args.max_planos < 1 or (args.cantabria and args.revisados):
-        parser.error("Revisa el límite, max-planos >= 1 y que --revisados se use con muestras.")
+    if args.limite < 0 or args.max_planos < 1:
+        parser.error("Revisa el límite, max-planos >= 1.")
 
     carpeta = ruta_proyecto(args.carpeta)
     salida = ruta_proyecto(args.salida)
-    if args.cantabria:
-        casos = inventariar_casos(ruta_proyecto(args.preparacion), ruta_proyecto(args.recortes))
-        casos["crs_lidar"] = [casos.crs] * len(casos)
-        casos["formulario"] = ""
-        print(f"Detecciones disponibles: {len(casos)}.", flush=True)
-    else:
-        casos = pd.read_csv(carpeta / "casos.csv", keep_default_na=False)
+    casos = pd.read_csv(carpeta / "casos.csv", keep_default_na=False)
 
     if args.revisados:
         casos = casos[casos.formulario.ne("")]
 
-    if not (args.todos or args.cantabria):
+    if not args.todos:
         try:
             casos = pd.DataFrame([elegir_caso(casos, args.panel)])
         except ValueError as error:
@@ -533,8 +524,8 @@ def main() -> None:
         casos = casos.head(args.limite)
 
     salida.mkdir(parents=True, exist_ok=True)
-    guardar_html = not (args.sin_html or args.solo_resumen or args.cantabria)
-    guardar_puntos = not (args.solo_resumen or args.cantabria)
+    guardar_html = not (args.sin_html or args.solo_resumen)
+    guardar_puntos = not (args.solo_resumen)
     resultados = []
     errores = []
     guardar_avance(resultados, errores, salida, len(casos))

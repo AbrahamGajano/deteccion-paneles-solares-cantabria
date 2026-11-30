@@ -1,4 +1,4 @@
-"""Descarga hojas LiDAR y conserva sus aportaciones a los cuadrados de contexto.
+﻿"""Descarga hojas LiDAR y conserva sus aportaciones a los cuadrados de contexto.
 
 Cada hoja tiene una carpeta de salida. Si un panel cruza dos hojas, sus dos
 recortes se guardan por separado; este módulo todavía no los une.
@@ -23,11 +23,11 @@ import requests
 
 from paneles_solares.rutas import ruta_proyecto
 
-PREPARACION = ruta_proyecto("data/lidar/preparacion")
-TEMPORALES = ruta_proyecto("data/lidar/temporales")
-SALIDA = ruta_proyecto("data/lidar/recortes_parciales")
+PREPARACION = ruta_proyecto("runs/campanias/2023/lidar/preparacion")
+TEMPORALES = ruta_proyecto("runs/campanias/2023/lidar/temporales")
+SALIDA = ruta_proyecto("runs/campanias/2023/lidar/recortes")
 PUNTOS_POR_BLOQUE = 500_000
-INFORMES = ruta_proyecto("runs/lidar/descarga")
+INFORMES = ruta_proyecto("runs/campanias/2023/lidar/descarga")
 LOGGER = logging.getLogger(__name__)
 
 

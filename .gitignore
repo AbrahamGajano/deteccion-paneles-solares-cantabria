@@ -11,6 +11,10 @@ data/
 runs/
 outputs/
 *.pt
+RegistroPublico*.xlsx
+.env
+.env.*
+!.env.example
 
 # Archivos temporales de Python
 __pycache__/

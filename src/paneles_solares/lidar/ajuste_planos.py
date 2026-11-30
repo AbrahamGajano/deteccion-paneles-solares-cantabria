@@ -482,3 +482,26 @@ def decidir_inclinacion(contexto: np.ndarray, poligono, dentro: np.ndarray,
     return resultado
 
 
+
+def diagnosticar_bloques(puntos, ajuste, criterios):
+    """Perturba el soporte espacial del consenso. La amplitud no es un IC."""
+    consenso = puntos[ajuste["compatibles"]]
+    if len(consenso) < criterios["min_puntos"]:
+        return {"bloques_validos": 0, "variacion_bloques_grados": None,
+                "variacion_inclinacion_bloques_grados": None}
+    xy = consenso[:, :2] - consenso[:, :2].mean(axis=0)
+    _, _, ejes = np.linalg.svd(xy, full_matrices=False)
+    coordenadas = xy @ ejes.T
+    lados = coordenadas >= np.median(coordenadas, axis=0)
+    grupos = lados[:, 0].astype(int) + 2 * lados[:, 1].astype(int)
+    angulos, inclinaciones = [], []
+    original = calcular_inclinacion(ajuste["normal"])
+    for grupo in np.unique(grupos):
+        restantes = consenso[grupos != grupo]
+        if evaluar_distribucion(restantes)["dispersion_menor_m"] < criterios["dispersion_minima"]:
+            continue
+        _, normal = ajustar_plano(restantes)
+        angulos.append(angulo_entre_planos(normal, ajuste["normal"]))
+        inclinaciones.append(abs(calcular_inclinacion(normal) - original))
+    return {"bloques_validos": len(angulos), "variacion_bloques_grados": max(angulos, default=None),
+            "variacion_inclinacion_bloques_grados": max(inclinaciones, default=None)}

@@ -1,4 +1,4 @@
-"""Visor Dash para comprobar resultados de planos."""
+﻿"""Visor Dash para comprobar resultados de planos."""
 
 import argparse
 import json
@@ -22,7 +22,7 @@ from paneles_solares.lidar.visor import figura_ortofoto, leer_casos
 from paneles_solares.rutas import ruta_proyecto
 
 CARPETA = ruta_proyecto("data/lidar/prueba_pueblos_20261105/revision")
-RESULTADOS = ruta_proyecto("runs/lidar/cantabria_20261112_v2")
+RESULTADOS = ruta_proyecto("runs/lidar/planos")
 
 
 def leer_resultado(id_panel: str, resultados: Path) -> dict | None:
@@ -452,7 +452,7 @@ def registrar_callbacks(
 
 def crear_app(
     carpeta: Path = CARPETA, resultados: Path = RESULTADOS,
-    cantabria: bool = True, preparacion: Path = PREPARACION,
+    cantabria: bool = False, preparacion: Path = PREPARACION,
     recortes: Path = RECORTES, ortofotos: Path = ORTOFOTOS,
 ) -> Dash:
     """Reúne los datos, el layout y los callbacks en una aplicación.
@@ -498,7 +498,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--carpeta", type=Path, default=CARPETA)
     parser.add_argument("--resultados", type=Path, default=RESULTADOS)
-    parser.add_argument("--muestra", action="store_true", help="Utiliza casos.csv en lugar del inventario regional.")
+    parser.add_argument("--contextos-regionales", action="store_true", help="Lee los contextos regionales de las rutas indicadas.")
     parser.add_argument("--preparacion", type=Path, default=PREPARACION)
     parser.add_argument("--recortes", type=Path, default=RECORTES)
     parser.add_argument("--ortofotos", type=Path, default=ORTOFOTOS)
@@ -507,7 +507,7 @@ def main() -> None:
 
     app = crear_app(
         ruta_proyecto(args.carpeta), ruta_proyecto(args.resultados),
-        not args.muestra, ruta_proyecto(args.preparacion),
+        args.contextos_regionales, ruta_proyecto(args.preparacion),
         ruta_proyecto(args.recortes), ruta_proyecto(args.ortofotos),
     )
     app.run(host="127.0.0.1", port=args.puerto, debug=False, threaded=False)

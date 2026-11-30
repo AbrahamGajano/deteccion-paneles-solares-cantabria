@@ -1,209 +1,128 @@
-"""Ejecuta las etapas de una campaña a partir de TIFF locales o de un inventario."""
+"""Publica una campaña independiente a partir de TIFF o de detecciones existentes."""
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
-from pathlib import Path
 
-from paneles_solares.rutas import (
-    EDIFICIOS_CATASTRO,
-    MUNICIPIOS_CANTABRIA,
-    PESOS_UNET,
-    RAIZ,
-    VISUALIZACION,
-    guardar_json_atomico,
-    ruta_proyecto,
+from paneles_solares.datos.inventario import leer_inventario, publicar_geopackage
+from paneles_solares.datos.tecnologia import referencias_previas
+from paneles_solares.geografia.ortofotos import comprobar_metadatos
+from paneles_solares.rutas import PESOS_UNET, RAIZ, ruta_proyecto
+from paneles_solares.visualizacion.estimar_energia import (
+    CACHE, DENSIDAD_REFERENCIA, PERDIDAS, estimar, magnitudes_salida, preparar_energia, publicar,
 )
+from paneles_solares.visualizacion.panel_indicadores import crear_panel
+from paneles_solares.visualizacion.series_temporales import series
 
 
-EJEMPLOS = """Ejemplos de ejecución
-
-  1. Generar el HTML de 2023 desde el inventario revisado y sus ángulos.
-     python -m paneles_solares.campania --inventario runs/indicadores/seguimiento_historico --lidar runs/lidar/cantabria_20261112_v2/resumen.csv --salida runs/campanias/2023
-
-  2. Probar TIFF de otra campaña en una zona pequeña (coordenadas EPSG:25830).
-     python -m paneles_solares.campania --anio 2026 --ortofotos data/pnoa_2026 --salida runs/campanias/prueba_2026 --bbox 387515.6 4799608.4 387692.4 4799785.2
-
-  Repetir el comando retoma las etapas pendientes. Los registros quedan en la salida.
-  Para rehacer 2023 desde los TIFF, combinar --ortofotos con --manifest
-  y proporcionar el manifiesto del lote de LabelMe cerrado.
-"""
+def ejecutar(modulo, *argumentos):
+    subprocess.run([sys.executable, "-X", "utf8", "-m", modulo, *map(str, argumentos)],
+                   cwd=RAIZ, check=True)
 
 
-def preparar_pasos(args):
-    """Define los módulos que se ejecutan y los archivos que deja cada etapa."""
-    salida = args.salida
-    inventario = args.inventario or salida / "inventario"
-    pasos = []
-    if args.ortofotos:
-        indice = salida / "teselas.csv"
-        detecciones = salida / "detecciones"
-        bbox = ["--bbox", *map(str, args.bbox)] if args.bbox else []
-        entrada = ["--anio", str(args.anio), "--ortofotos", str(args.ortofotos), *bbox]
-        pasos += [
-            ("teselas", ["-m", "paneles_solares.geografia.teselas", *entrada,
-                         "--salida", str(indice)], [indice]),
-            ("detecciones", ["-m", "paneles_solares.modelos.indicadores_unet", *entrada,
-                             "--indice", str(indice), "--pesos", str(args.pesos),
-                             "--salida", str(detecciones)],
-             [detecciones / "ejecucion.json", detecciones / "detecciones.gpkg"]),
-        ]
-        if not args.manifest:
-            return pasos
-        pasos.append((
-            "inventario", ["-m", "paneles_solares.modelos.indicadores_historicos",
-                           "--manifest", str(args.manifest), "--salida", str(inventario),
-                           "--detecciones", str(detecciones / "detecciones.gpkg")],
-            [inventario / "instalaciones.csv", inventario / "atribucion.gpkg"],
-        ))
-
-    lidar = args.lidar
-    if args.recalcular_lidar:
-        preparacion = salida / "lidar" / "preparacion"
-        recortes = salida / "lidar" / "recortes"
-        informes = salida / "lidar" / "informes"
-        planos = salida / "lidar" / "planos"
-        lidar = planos / "resumen.csv"
-        pasos += [
-            ("preparar_lidar", ["-m", "paneles_solares.lidar.preparar_recortes",
-                               "--paneles", str(inventario / "atribucion.gpkg"),
-                               "--salida", str(preparacion)],
-             [preparacion / nombre for nombre in ("recortes.gpkg", "hojas_descarga.csv", "relaciones.csv")]),
-            ("recortar_lidar", ["-m", "paneles_solares.lidar.descargar_recortar",
-                               "--limite", "0", "--preparacion", str(preparacion),
-                               "--salida", str(recortes), "--temporales", str(salida / "lidar" / "tmp"),
-                               "--informes", str(informes)], [informes / "errores.csv"]),
-            ("planos", ["-m", "paneles_solares.lidar.estimar_planos", "--cantabria",
-                        "--solo-resumen", "--reanudar", "--preparacion", str(preparacion),
-                        "--recortes", str(recortes), "--salida", str(planos)], [lidar]),
-        ]
-
-    panel = salida / "panel"
-    figuras = salida / "mapas"
-    opcion_lidar = ["--lidar", str(lidar)] if lidar else ["--sin-lidar"]
-    pasos += [
-        ("panel", ["-m", "paneles_solares.visualizacion.panel_indicadores",
-                   "--carpeta", str(inventario), "--salida", str(panel), *opcion_lidar],
-         [panel / nombre for nombre in ("panel_indicadores.html", "energia_paneles.csv",
-                                       "resumen_municipal.csv", "produccion_estimada.csv",
-                                       "procedencia_panel.json")]),
-        ("mapas", [str(RAIZ / "docs/generar_mapas.py"), "--anio", str(args.anio),
-                   "--carpeta", str(panel), "--salida", str(figuras)],
-         [figuras / "mapa_detecciones.png", figuras / "mapa_produccion.png"]),
-    ]
-    if args.horarias:
-        series = panel / "series_temporales" / f"inventario_{args.anio}_meteo_{args.anio_meteo}"
-        pasos.append((
-            "horarias", ["-m", "paneles_solares.visualizacion.series_temporales",
-                         "--carpeta", str(panel), "--anio-inventario", str(args.anio),
-                         "--anio-meteo", str(args.anio_meteo), "--exportar-horarias"],
-            [series / "procedencia.json", series / "anual_instalaciones.csv"],
-        ))
-    return pasos
+def inferir(args):
+    if args.metadatos_ortofoto is None:
+        raise ValueError("La inferencia desde TIFF requiere --metadatos-ortofoto")
+    comprobar_metadatos(args.ortofotos, args.metadatos_ortofoto, args.anio)
+    indice = args.salida / "teselas.csv"
+    destino = args.salida / "detecciones"
+    bbox = ["--bbox", *args.bbox] if args.bbox else []
+    entrada = ["--anio", args.anio, "--ortofotos", args.ortofotos, *bbox]
+    archivo = destino / "detecciones.gpkg"
+    if archivo.exists():
+        raise ValueError(f"Para reutilizar la inferencia terminada indica --inventario {archivo}")
+    ejecutar("paneles_solares.geografia.teselas", *entrada, "--salida", indice)
+    ejecutar("paneles_solares.modelos.indicadores_unet", *entrada, "--indice", indice,
+             "--pesos", args.pesos, "--salida", destino, "--metadatos-ortofoto", args.metadatos_ortofoto)
+    return archivo
 
 
-def ejecutar(pasos, salida: Path, entradas: list[Path]) -> None:
-    """Reutiliza etapas terminadas y escribe un registro por módulo."""
-    salida.mkdir(parents=True, exist_ok=True)
-    archivo = salida / "progreso.json"
-    firmas = {}
-    for ruta in entradas:
-        datos = ruta.stat()
-        firmas[str(ruta)] = [datos.st_size, datos.st_mtime_ns]
-    plan = {"comandos": [comando for _, comando, _ in pasos], "entradas": firmas}
-    estado = {"plan": plan, "completadas": []}
-    if archivo.is_file():
-        estado = json.loads(archivo.read_text(encoding="utf-8"))
-        anterior = estado["plan"]
-        if (
-            anterior["entradas"] != firmas
-            or anterior["comandos"] != plan["comandos"][:len(anterior["comandos"])]
-        ):
-            raise SystemExit("Cambiaron los datos de entrada o los argumentos. Indica otra --salida.")
-        estado["plan"] = plan
-
-    if any(nombre == "panel" for nombre, _, _ in pasos):
-        cache = VISUALIZACION / "pvgis_anual.json"
-        destino = salida / "panel" / cache.name
-        if cache.is_file() and not destino.exists():
-            destino.parent.mkdir(parents=True, exist_ok=True)
-            temporal = destino.with_suffix(".tmp")
-            shutil.copyfile(cache, temporal)
-            temporal.replace(destino)
-
-    for i, (nombre, comando, resultados) in enumerate(pasos):
-        if nombre in estado["completadas"] and all(ruta.is_file() for ruta in resultados):
-            print(f"{nombre}: reutilizado.", flush=True)
-            continue
-        registro = salida / f"{nombre}.log"
-        estado.update(completadas=estado["completadas"][:i], etapa=nombre)
-        guardar_json_atomico(archivo, estado, indent=2)
-        print(f"{nombre}: {registro}", flush=True)
-        with registro.open("ab") as log:
-            proceso = subprocess.run(
-                [sys.executable, "-X", "utf8", "-u", *comando],
-                cwd=RAIZ, stdout=log, stderr=subprocess.STDOUT,
-            )
-        if proceso.returncode or not all(ruta.is_file() for ruta in resultados):
-            raise SystemExit(f"Falló {nombre}. Consulta {registro} y repite el comando para continuar.")
-        estado["completadas"].append(nombre)
-        estado["etapa"] = None
-        guardar_json_atomico(archivo, estado, indent=2)
-    print(f"Terminado. Resultados en {salida}", flush=True)
+def recalcular_lidar(args, archivo):
+    if args.anio != 2023:
+        raise ValueError("El catálogo de descargas configurado corresponde al LiDAR de 2023")
+    lidar = args.salida / "lidar"
+    if args.preparacion_lidar:
+        preparacion, recortes = args.preparacion_lidar
+    else:
+        preparacion, recortes = lidar / "preparacion", lidar / "recortes"
+        ejecutar("paneles_solares.lidar.preparar_recortes", "--paneles", archivo, "--salida", preparacion)
+        ejecutar("paneles_solares.lidar.descargar_recortar", "--limite", 0, "--preparacion", preparacion,
+                 "--salida", recortes, "--temporales", lidar / "temporales", "--informes", lidar / "descarga")
+    resumen = lidar / "ajustes.csv"
+    ejecutar("paneles_solares.lidar.regional", "--inventario", archivo, "--preparacion", preparacion,
+             "--recortes", recortes, "--salida", resumen, "--anio", 2023, "--inicio-lidar", "2023-09",
+             "--fin-lidar", "2023-12")
+    return resumen
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=__doc__, epilog=EJEMPLOS, formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument("--anio", type=int, default=2023, help="Año de las ortofotos.")
-    origen = parser.add_mutually_exclusive_group(required=True)
-    origen.add_argument("--ortofotos", type=ruta_proyecto, help="Carpeta de TIFF locales.")
-    origen.add_argument("--inventario", type=ruta_proyecto, help="Carpeta con atribucion.gpkg e instalaciones.csv.")
-    parser.add_argument("--salida", type=ruta_proyecto, required=True)
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--anio", type=int, choices=(2023,), default=2023)
+    parser.add_argument("--sin-panel", action="store_true", help="Calcula resultados sin generar el panel")
+    fuente = parser.add_mutually_exclusive_group(required=True)
+    fuente.add_argument("--inventario", type=ruta_proyecto, help="detecciones.gpkg con ejecución y cobertura")
+    fuente.add_argument("--ortofotos", type=ruta_proyecto, help="Carpeta de TIFF de una sola campaña")
+    parser.add_argument("--metadatos-ortofoto", type=ruta_proyecto, help="JSON con fechas de adquisición por TIFF")
+    parser.add_argument("--bbox", type=float, nargs=4)
     parser.add_argument("--pesos", type=ruta_proyecto, default=PESOS_UNET)
-    parser.add_argument("--bbox", type=float, nargs=4, help="Zona de prueba de la detección en EPSG:25830.")
-    parser.add_argument("--manifest", type=ruta_proyecto, help="Seguimiento cerrado de LabelMe para rehacer el inventario de 2023.")
+    parser.add_argument("--salida", type=ruta_proyecto, required=True)
     lidar = parser.add_mutually_exclusive_group()
-    lidar.add_argument("--lidar", type=ruta_proyecto, help="Resumen CSV de ángulos ya calculados.")
-    lidar.add_argument("--recalcular-lidar", action="store_true", help="Descarga, recorta y ajusta planos con el LiDAR de 2023.")
-    parser.add_argument("--horarias", action="store_true", help="Exporta también las series por instalación.")
-    parser.add_argument("--anio-meteo", type=int, default=2023, help="Año meteorológico de las series.")
+    lidar.add_argument("--lidar", type=ruta_proyecto, help="Ajustes LiDAR asociados al GeoPackage por SHA-256")
+    lidar.add_argument("--recalcular-lidar", action="store_true", help="Obtiene y ajusta el LiDAR de 2023")
+    parser.add_argument("--preparacion-lidar", nargs=2, type=ruta_proyecto,
+                        metavar=("VENTANAS", "RECORTES"), help="Reutiliza nubes locales al recalcular")
+    parser.add_argument("--densidad-kwp-m2", type=float, default=DENSIDAD_REFERENCIA,
+                        help="Densidad STC de referencia (0,20 kWp/m²)")
+    parser.add_argument("--anotaciones-historicas", type=ruta_proyecto,
+                        help="Manifiesto georreferenciado de anotaciones LabelMe originales")
+    parser.add_argument("--geometria-sin-lidar", choices=("cubiertas", "plana"), default="cubiertas",
+                        help="Distribución observada en cubiertas o referencia plana de sensibilidad")
+    parser.add_argument("--perdidas-pct", type=float, default=PERDIDAS)
+    parser.add_argument("--cache", type=ruta_proyecto, default=ruta_proyecto(CACHE))
+    parser.add_argument("--solo-cache", action="store_true")
+    parser.add_argument("--anio-meteo", type=int, help="Añade series horarias con meteorología de ese año")
     args = parser.parse_args()
-
-    publicar = args.inventario or args.manifest
-    if publicar and args.anio != 2023:
-        parser.error("La publicación está preparada para 2023. Para probar otra campaña, usa --ortofotos.")
-    if args.manifest and not args.ortofotos:
-        parser.error("--manifest se usa con --ortofotos.")
-    if args.bbox and publicar:
-        parser.error("--bbox limita solo la prueba de detección. Para publicar, usa el ámbito del inventario o del manifiesto.")
-    if (args.lidar or args.recalcular_lidar or args.horarias) and not publicar:
-        parser.error("LiDAR y series requieren un --inventario o un --manifest.")
-
-    entradas = [EDIFICIOS_CATASTRO, MUNICIPIOS_CANTABRIA] if args.ortofotos else [MUNICIPIOS_CANTABRIA]
-    if args.ortofotos:
-        if not args.salida.resolve().is_relative_to(RAIZ / "runs"):
-            parser.error("La detección necesita una --salida dentro de runs/.")
-        if not args.ortofotos.is_dir():
-            parser.error(f"No existe la carpeta de ortofotos {args.ortofotos}")
-        tiffs = sorted(r for r in args.ortofotos.iterdir() if r.is_file() and r.suffix.lower() in (".tif", ".tiff"))
-        if not tiffs:
-            parser.error(f"No hay TIFF en {args.ortofotos}")
-        entradas += [args.pesos, *tiffs]
-    if args.inventario:
-        entradas += [args.inventario / nombre for nombre in ("atribucion.gpkg", "instalaciones.csv")]
-    entradas += [ruta for ruta in (args.manifest, args.lidar) if ruta is not None]
-    for ruta in entradas:
-        if not ruta.is_file():
-            parser.error(f"Falta {ruta}")
-
-    try:
-        ejecutar(preparar_pasos(args), args.salida, entradas)
-    except KeyboardInterrupt:
-        raise SystemExit("Campaña interrumpida. Repite el comando para continuar.") from None
+    if args.inventario and (args.bbox or args.metadatos_ortofoto):
+        parser.error("--bbox y --metadatos-ortofoto requieren --ortofotos")
+    if args.preparacion_lidar and not args.recalcular_lidar:
+        parser.error("--preparacion-lidar requiere --recalcular-lidar")
+    if args.ortofotos and not args.salida.resolve().is_relative_to((RAIZ / "runs").resolve()):
+        parser.error("La inferencia necesita una salida bajo runs/")
+    densidad = args.densidad_kwp_m2
+    args.salida.mkdir(parents=True, exist_ok=True)
+    archivo = args.inventario or inferir(args)
+    if args.salida.resolve() == archivo.parent.resolve():
+        parser.error("Usa una salida independiente de la carpeta que contiene la inferencia")
+    detecciones, municipios, cobertura, registro = leer_inventario(archivo, args.anio)
+    referencias, tecnologia = (None, None) if args.anotaciones_historicas is None else referencias_previas(
+        args.anotaciones_historicas, args.anio, detecciones.crs,
+    )
+    lidar = recalcular_lidar(args, archivo) if args.recalcular_lidar else args.lidar
+    tabla, procedencia_lidar = preparar_energia(
+        detecciones, municipios, archivo, lidar, args.anio, densidad, args.perdidas_pct, args.geometria_sin_lidar,
+        referencias=referencias,
+    )
+    tabla, mensual, clima = estimar(tabla, args.cache, args.solo_cache)
+    saldo, resumen = publicar(
+        tabla, mensual, municipios, detecciones, cobertura, registro, args.salida,
+        archivo, lidar, procedencia_lidar, densidad, args.perdidas_pct, clima, tecnologia=tecnologia,
+    )
+    meteorologia = None
+    if args.anio_meteo is not None:
+        energia_horaria = series(tabla, args.salida / "horarias" / str(args.anio_meteo),
+                              args.cache, args.anio_meteo, args.solo_cache,
+                              detalle_entrada=args.salida / "energia_paneles.csv")
+        meteorologia = {"anio": args.anio_meteo, "produccion_kwh": energia_horaria}
+    procedencia = json.loads((args.salida / "procedencia.json").read_text(encoding="utf-8"))
+    cartografia = municipios[["codigo", "geometry"]].merge(resumen, on="codigo", how="outer", validate="one_to_one")
+    indicadores = tabla.groupby("id_deteccion")[magnitudes_salida(tabla)].sum()
+    publicar_geopackage(args.salida / "inventario.gpkg", cobertura, detecciones, indicadores, cartografia)
+    if not args.sin_panel:
+        huellas = detecciones.join(indicadores, on="id_deteccion", validate="one_to_one")
+        crear_panel(args.salida, saldo, resumen, mensual, municipios, huellas, procedencia, meteorologia,
+                    cobertura=cobertura)
+    print(json.dumps(saldo, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

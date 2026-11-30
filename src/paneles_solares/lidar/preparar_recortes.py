@@ -1,4 +1,4 @@
-"""Prepara cuadrados de contexto y las hojas LiDAR necesarias para cubrirlos."""
+﻿"""Prepara cuadrados de contexto y las hojas LiDAR necesarias para cubrirlos."""
 
 import argparse
 from pathlib import Path
@@ -8,13 +8,13 @@ import pandas as pd
 import requests
 from shapely.geometry import box
 
-from paneles_solares.rutas import ruta_proyecto
+from paneles_solares.rutas import INDICADORES_UNET, ruta_proyecto
 
-PANELES = ruta_proyecto("runs/indicadores/seguimiento_historico/atribucion.gpkg")
-CAPA = "paneles"
+PANELES = INDICADORES_UNET / "detecciones.gpkg"
+CAPA = "detecciones"
 ANHO = 2023
 MARGEN = 10
-SALIDA = ruta_proyecto("data/lidar/preparacion")
+SALIDA = ruta_proyecto("runs/campanias/2023/lidar/preparacion")
 
 CATALOGO = (
     "https://geoservicios.cantabria.es/inspire/rest/services/"
@@ -28,7 +28,9 @@ def cargar_paneles(ruta: Path, capa: str, anho: int) -> gpd.GeoDataFrame:
 
     paneles = gpd.read_file(ruta, layer=capa, where=f"anio = {anho}")
 
-    return paneles[["id_panel", "id_instalacion", "anio", "geometry"]].to_crs(25830)
+    if paneles.crs is None or paneles.crs.to_epsg() != 25830:
+        raise ValueError("Las detecciones LiDAR requieren EPSG:25830")
+    return paneles[["id_deteccion", "anio", "geometry"]].rename(columns={"id_deteccion": "id_panel"})
 
 
 def crear_recortes(paneles: gpd.GeoDataFrame, margen: float) -> gpd.GeoDataFrame:
