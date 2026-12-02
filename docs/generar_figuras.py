@@ -1,5 +1,6 @@
 """Regenera figuras, cifras LaTeX y sensibilidad del inventario consolidado."""
 
+import argparse
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,9 +103,16 @@ def comparar_ortofotos(manifiesto, huellas, revisadas):
     guardar(fig, "ortofotos_comillas")
 
 
-def territorio():
+def territorio(solo_tablas=False):
     base = CAMPANIA / "inventario.gpkg"
     municipios = gpd.read_file(base, layer="municipios")
+    cobertura = gpd.read_file(base, layer="cobertura_procesada").geometry.iloc[0]
+    densidad = densidad_municipal(municipios, cobertura)
+    campos = ["codigo", "municipio", "area_horizontal_m2", "cobertura_km2", "cobertura_pct", "densidad_m2_km2"]
+    densidad[campos].to_csv(CAMPANIA / "densidad_municipal_2023.csv", index=False)
+    mayor = densidad.loc[densidad.densidad_m2_km2.idxmax()]
+    if solo_tablas:
+        return mayor
     mapa = municipios.assign(area_ha=municipios.area_horizontal_m2 / 1e4)
     fig, ax = plt.subplots(figsize=(8, 4.5))
     mapa.plot(column="area_ha", cmap="Blues", ax=ax, edgecolor="#a3b7c5", linewidth=.36,
@@ -117,8 +125,7 @@ def territorio():
         ax.annotate(fila.municipio, (punto.x, punto.y), xytext=desplazamientos.get(fila.municipio, (5, 6)),
                     textcoords="offset points", fontsize=8, arrowprops={"arrowstyle": "-", "lw": .7})
     guardar(fig, "mapa_deteccion_regional_2023")
-    cobertura = gpd.read_file(base, layer="cobertura_procesada").geometry.iloc[0]
-    mapa = densidad_municipal(municipios, cobertura)
+    mapa = densidad
     cortes = [10, 30, 100, 300, 1000]
     colores = ["#eef5f8", "#cfe4ef", "#9cc9db", "#5c9fb9", "#257491", "#123e59"]
     nombres = ["0–<10", "10–<30", "30–<100", "100–<300", "300–<1000", "≥1000"]
@@ -130,15 +137,12 @@ def territorio():
                for c, n in zip([*colores, "#c3c9cd"], [*nombres, "Sin cobertura"])]
     ax.legend(handles=leyenda, title="m² de huella por km² procesado", loc="lower center",
               bbox_to_anchor=(.5, -.14), ncols=4, frameon=False, fontsize=8)
-    mayor = mapa.loc[mapa.densidad_m2_km2.idxmax()]
     punto = mayor.geometry.representative_point()
     ax.annotate(mayor.municipio, (punto.x, punto.y), xytext=(18, 14), textcoords="offset points", fontsize=9,
                 bbox={"facecolor": "white", "edgecolor": "none", "alpha": .9, "pad": 2},
                 arrowprops={"arrowstyle": "-", "color": "#183f51", "lw": .8})
     ax.set_axis_off()
     guardar(fig, "mapa_densidad_municipal_2023")
-    campos = ["codigo", "municipio", "area_horizontal_m2", "cobertura_km2", "cobertura_pct", "densidad_m2_km2"]
-    mapa[campos].to_csv(CAMPANIA / "densidad_municipal_2023.csv", index=False)
     return mayor
 
 
@@ -165,37 +169,20 @@ def perfiles(mensual, horarios):
     guardar(fig, "perfil_horario_regional_2023")
 
 
-def geometria(detalle):
-    observada = detalle[detalle.inclinacion_lidar.notna()]
-    fig, ax = plt.subplots(figsize=(7, 2.6), layout="constrained")
-    ax.hist(observada.inclinacion_lidar, bins=np.arange(0, 81, 5),
-            weights=observada.area_horizontal_m2 / 1e4, color=AZUL)
-    ax.set(xlabel="Inclinación aceptada (grados)", ylabel="Proyección (ha)")
-    guardar(fig, "angulos_lidar_2023")
-
+def geometria(detalle, solo_tablas=False):
     colores = {"lidar": AZUL, "distribucion_cubiertas": "#519280", "referencia_plana": "#b9c4ca"}
     etiquetas = {"lidar": "Inclinación LiDAR", "distribucion_cubiertas": "Distribución de cubiertas",
                  "referencia_plana": "Referencia plana"}
     limites = np.arange(0, 81, 5)
     area = "area_modulos_estimada_m2"
-    fig, ax = plt.subplots(figsize=(8.3, 3.15), layout="constrained")
-    base = np.zeros(len(limites) - 1)
-    registros = []
-    for origen, color in colores.items():
+    histogramas = {}
+    for origen in colores:
         grupo = detalle[detalle.origen_geometria.eq(origen)]
-        barras = np.histogram(grupo.inclinacion_aplicada, bins=limites, weights=grupo[area])[0]
-        ax.bar(limites[:-1], barras / 1e4, width=4.7, align="edge", bottom=base / 1e4,
-               color=color, label=etiquetas[origen])
-        base += barras
-        registros.extend(zip([origen] * len(barras), limites[:-1], limites[1:], barras))
-    ax.set(xlabel="Inclinación usada para estimar el área (°)", ylabel="Área inclinada (ha)",
-           xlim=(0, 80), xticks=range(0, 81, 5))
-    ax.legend(frameon=False, ncols=3, fontsize=8, loc="lower center", bbox_to_anchor=(.5, 1))
-    ax.grid(axis="y", alpha=.22)
-    ax.set_axisbelow(True)
-    guardar(fig, "area_inclinada_2023")
-    if not np.isclose(base.sum(), detalle[area].sum()):
+        histogramas[origen] = np.histogram(grupo.inclinacion_aplicada, bins=limites, weights=grupo[area])[0]
+    if not np.isclose(sum(barras.sum() for barras in histogramas.values()), detalle[area].sum()):
         raise ValueError("El histograma no contiene toda la superficie estimada de módulos")
+    registros = [(origen, inicio, fin, cantidad) for origen, barras in histogramas.items()
+                 for inicio, fin, cantidad in zip(limites, limites[1:], barras)]
     pd.DataFrame(registros, columns=["origen", "desde_grados", "hasta_grados", "area_modulos_m2"]).to_csv(
         CAMPANIA / "resumen_inclinacion_2023.csv", index=False,
     )
@@ -210,6 +197,28 @@ def geometria(detalle):
     ).reindex(range(9), fill_value=0)
     orientacion.index = pd.Index(sectores, name="sector_geografico")
     orientacion.to_csv(CAMPANIA / "resumen_orientacion_lidar_2023.csv")
+    totales = detalle.groupby("origen_geometria")[["area_horizontal_m2", area]].sum()
+    if solo_tablas:
+        return totales, orientacion
+
+    observada = detalle[detalle.inclinacion_lidar.notna()]
+    fig, ax = plt.subplots(figsize=(7, 2.6), layout="constrained")
+    ax.hist(observada.inclinacion_lidar, bins=limites, weights=observada.area_horizontal_m2 / 1e4, color=AZUL)
+    ax.set(xlabel="Inclinación aceptada (grados)", ylabel="Proyección (ha)")
+    guardar(fig, "angulos_lidar_2023")
+
+    fig, ax = plt.subplots(figsize=(8.3, 3.15), layout="constrained")
+    base = np.zeros(len(limites) - 1)
+    for origen, barras in histogramas.items():
+        ax.bar(limites[:-1], barras / 1e4, width=4.7, align="edge", bottom=base / 1e4,
+               color=colores[origen], label=etiquetas[origen])
+        base += barras
+    ax.set(xlabel="Inclinación usada para estimar el área (°)", ylabel="Área inclinada (ha)",
+           xlim=(0, 80), xticks=range(0, 81, 5))
+    ax.legend(frameon=False, ncols=3, fontsize=8, loc="lower center", bbox_to_anchor=(.5, 1))
+    ax.grid(axis="y", alpha=.22)
+    ax.set_axisbelow(True)
+    guardar(fig, "area_inclinada_2023")
     fig, ax = plt.subplots(figsize=(8.3, 2.75), layout="constrained")
     inclinada = orientacion.area_modulos_m2 / 1e4
     b = ax.bar(sectores, inclinada, color=[AZUL] * 8 + ["#a1afb7"], width=.72)
@@ -218,7 +227,7 @@ def geometria(detalle):
     ax.grid(axis="y", alpha=.22)
     ax.set_axisbelow(True)
     guardar(fig, "orientacion_lidar_2023")
-    return detalle.groupby("origen_geometria")[["area_horizontal_m2", area]].sum(), orientacion
+    return totales, orientacion
 
 
 def energia_anual(total, series):
@@ -360,7 +369,7 @@ def cifras(total, sensibilidad, series, ensayo, orientaciones, manuales, fuentes
     )
 
 
-def main():
+def main(solo_tablas=False):
     plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False, "font.size": 10})
     datos = leer_json(CAMPANIA / "resumen_regional.json")
     procedencia = leer_json(CAMPANIA / "procedencia.json")
@@ -374,6 +383,11 @@ def main():
     if series["detalle_sha256"] != procedencia["detalle_sha256"] or huella_archivo(archivo_detalle) != series["detalle_sha256"]:
         raise ValueError("El detalle y las series horarias deben proceder de la misma publicación")
     detalle = pd.read_csv(archivo_detalle)
+    if solo_tablas:
+        territorio(solo_tablas=True)
+        geometria(detalle, solo_tablas=True)
+        sensibilidad(datos)
+        return
     mensual = pd.read_csv(CAMPANIA / "produccion_mensual.csv", dtype={"codigo": str})
     horas = pd.read_csv(horarias / "horaria_regional.csv")
     manifiesto = ruta_proyecto(procedencia["tecnologia"]["manifiesto"])
@@ -393,4 +407,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--campania", type=ruta_proyecto, default=CAMPANIA)
+    parser.add_argument("--solo-tablas", action="store_true", help="Escribe los CSV sin abrir ortofotos ni generar figuras")
+    args = parser.parse_args()
+    CAMPANIA = args.campania
+    main(args.solo_tablas)

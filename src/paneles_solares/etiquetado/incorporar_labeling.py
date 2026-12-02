@@ -1,6 +1,6 @@
 ﻿"""Incorpora al pool las imágenes revisadas y deja en labeling lo pendiente."""
 
-import json
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -14,6 +14,7 @@ from paneles_solares.datos.coleccion import (
     nueva_fila,
     rutas_muestra,
 )
+from paneles_solares.rutas import bloquear_ejecucion, guardar_json_atomico, huella_archivo, ruta_proyecto
 
 
 def cargar_pendientes(labeling: Path) -> pd.DataFrame:
@@ -46,6 +47,8 @@ def localizar_par(
     tile_id: str,
     labeling: Path,
     pool: Path,
+    *,
+    juntas=False,
 ) -> tuple[Path, Path]:
     """Localiza el par aunque una incorporación anterior quedara interrumpida.
 
@@ -58,7 +61,7 @@ def localizar_par(
         tuple[Path, Path]: Ubicación actual del PNG y del JSON.
     """
 
-    imagen, anotacion = rutas_muestra(labeling, tile_id)
+    imagen, anotacion = rutas_muestra(labeling, tile_id, juntas=juntas)
     imagen_pool, anotacion_pool = rutas_muestra(pool, tile_id)
 
     if not imagen.exists() and imagen_pool.exists():
@@ -106,6 +109,8 @@ def mover_al_pool(
     datos: dict,
     labeling: Path,
     pool: Path,
+    *,
+    juntas=False,
 ) -> None:
     """Mueve el par al pool y actualiza la ruta de la imagen dentro del JSON.
 
@@ -119,7 +124,7 @@ def mover_al_pool(
         FileExistsError: El destino ya contiene una imagen o anotación original.
     """
 
-    imagen, anotacion = rutas_muestra(labeling, tile_id)
+    imagen, anotacion = rutas_muestra(labeling, tile_id, juntas=juntas)
     imagen_pool, anotacion_pool = rutas_muestra(pool, tile_id)
 
     # Comprobamos ambos destinos antes de mover nada para no pisar originales.
@@ -141,17 +146,14 @@ def mover_al_pool(
     # LabelMe debe poder abrir la imagen desde su nueva ubicación.
     datos["imagePath"] = "../images/" + imagen_pool.name
 
-    temporal = anotacion_pool.with_suffix(".tmp")
-    temporal.write_text(
-        json.dumps(datos, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    temporal.replace(anotacion_pool)
+    guardar_json_atomico(anotacion_pool, datos, indent=2)
 
 
 def incorporar(
     labeling: Path = LABELING,
     pool: Path = POOL,
+    *,
+    preetiquetadas=False,
 ) -> tuple[int, int]:
     """Incorpora las revisadas y mantiene las incompletas o incorrectas en labeling.
 
@@ -167,7 +169,14 @@ def incorporar(
             labeling.
     """
 
-    pendientes = cargar_pendientes(labeling)
+    with bloquear_ejecucion(pool):
+        return incorporar_pendientes(labeling, pool, preetiquetadas)
+
+
+def incorporar_pendientes(labeling, pool, preetiquetadas):
+    if preetiquetadas and not (labeling / "lote.json").is_file():
+        raise ValueError(f"No se encontró un lote de preetiquetado completo en {labeling}")
+    pendientes = cargar_manifest(labeling / "manifest.csv") if preetiquetadas else cargar_pendientes(labeling)
     manifest = cargar_manifest(pool / "manifest.csv")
     registrados = set(manifest["tile_id"])
 
@@ -178,7 +187,7 @@ def incorporar(
 
         # Si el pool ya se guardó antes de una interrupción, falta limpiar su registro.
         if tile_id in registrados:
-            imagen, anotacion = rutas_muestra(labeling, tile_id)
+            imagen, anotacion = rutas_muestra(labeling, tile_id, juntas=preetiquetadas)
 
             if imagen.exists() or anotacion.exists():
                 raise ValueError(
@@ -189,19 +198,29 @@ def incorporar(
             pendientes = pendientes.drop(indice)
             continue
 
-        imagen, anotacion = localizar_par(tile_id, labeling, pool)
+        imagen, anotacion = localizar_par(tile_id, labeling, pool, juntas=preetiquetadas)
 
         try:
             datos = revisar_par(imagen, anotacion)
+            if preetiquetadas and fila["imagen_sha256"] and huella_archivo(imagen) != fila["imagen_sha256"]:
+                raise ValueError(f"La imagen difiere de la entregada para revisar: {imagen.name}")
         except (OSError, ValueError, TypeError, KeyError) as error:
             pendientes.loc[indice, "motivo"] = str(error)
             print(f"Pendiente {tile_id}: {error}")
             continue
+        if preetiquetadas and (datos.get("flags") or {}).get("revisada") is not True:
+            pendientes.loc[indice, "motivo"] = "Falta la confirmación revisada en LabelMe"
+            continue
 
         fila = actualizar_estado(fila, datos)
-        mover_al_pool(tile_id, datos, labeling, pool)
+        if preetiquetadas:
+            fila["revision_origen"] = "LabelMe: revisión completa"
+            if fila["tipo"] == "negativa" and int(fila["propuesta_instancias"]) == 0:
+                fila["uso"] = "no_usar"
+                fila["motivo"] = "Negativa sin falso positivo de U-Net al umbral de referencia"
+        mover_al_pool(tile_id, datos, labeling, pool, juntas=preetiquetadas)
 
-        manifest.loc[len(manifest)] = fila
+        manifest = pd.concat([manifest, fila.to_frame().T], ignore_index=True).fillna("")
         guardar_manifest(manifest, pool / "manifest.csv")
 
         registrados.add(tile_id)
@@ -217,7 +236,10 @@ def incorporar(
 def main() -> None:
     """Incorpora lo revisado y muestra lo que todavía necesita atención."""
 
-    incorporadas, pendientes = incorporar()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lote", type=ruta_proyecto, help="Lote de propuestas revisadas en LabelMe")
+    args = parser.parse_args()
+    incorporadas, pendientes = incorporar(args.lote or LABELING, preetiquetadas=args.lote is not None)
 
     print(f"Incorporadas al pool: {incorporadas}")
     print(f"Pendientes en labeling: {pendientes}")

@@ -12,7 +12,9 @@ import pandas as pd
 import shapely
 
 from paneles_solares.datos.tecnologia import ESCENARIOS, resumen_observado, ventanas_revisadas
-from paneles_solares.rutas import RAIZ, huella_archivo
+from paneles_solares.rutas import RAIZ, huella_archivo, ruta_proyecto
+
+PUBLICACION = RAIZ / "runs/campanias/2023_publicada"
 
 
 def leer_json(ruta):
@@ -42,8 +44,7 @@ def horarias(carpeta, esperado, anio):
     return len(regional)
 
 
-def main(con_panel=True):
-    carpeta = RAIZ / "runs/campanias/2023_publicada"
+def main(con_panel=True, carpeta=PUBLICACION):
     base = carpeta / "inventario.gpkg"
     detecciones = gpd.read_file(base, layer="detecciones").set_index("id_deteccion")
     municipios = gpd.read_file(base, layer="municipios").set_index("codigo")
@@ -117,7 +118,7 @@ def main(con_panel=True):
         archivo_panel = carpeta / "panel_indicadores.html"
         html = archivo_panel.read_text(encoding="utf8")
         publicado = RAIZ / "docs/panel_indicadores.html"
-        if publicado.is_file():
+        if carpeta.resolve() == PUBLICACION and publicado.is_file():
             assert huella_archivo(archivo_panel) == huella_archivo(publicado), "El HTML compartible está desactualizado"
         carga = re.search(r'<script id="datos-panel" type="application/octet-stream">([A-Za-z0-9+/=]+)</script>', html)
         panel = json.loads(gzip.decompress(base64.b64decode(carga.group(1), validate=True)))
@@ -157,4 +158,6 @@ def main(con_panel=True):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sin-panel", action="store_true")
-    main(con_panel=not parser.parse_args().sin_panel)
+    parser.add_argument("--campania", type=ruta_proyecto, default=PUBLICACION)
+    args = parser.parse_args()
+    main(con_panel=not args.sin_panel, carpeta=args.campania)

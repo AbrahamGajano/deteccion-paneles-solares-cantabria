@@ -10,7 +10,7 @@ import rasterio
 from rasterio.windows import Window
 
 
-def leer_tesela(registro: Mapping, carpeta_pnoa: Path) -> np.ndarray:
+def leer_tesela(registro: Mapping, carpeta_pnoa: Path, metadatos=None) -> np.ndarray:
     """Lee solamente el recorte indicado por una fila del índice de teselas.
 
     Args:
@@ -31,19 +31,39 @@ def leer_tesela(registro: Mapping, carpeta_pnoa: Path) -> np.ndarray:
     )
 
     with rasterio.open(ruta) as ortofoto:
-        imagen = ortofoto.read([1, 2, 3], window=ventana)
+        divisor = divisor_rgb(ortofoto, (metadatos or {}).get(str(registro["tif"])))
+        return rgb_byte(leer_rgb(ortofoto, ventana), divisor)
 
-    # Rasterio devuelve canales × alto × ancho; las imágenes usan los canales al final.
-    return np.moveaxis(imagen, 0, -1)
+
+def leer_rgb(tif, ventana):
+    return np.moveaxis(tif.read([1, 2, 3], window=ventana), 0, -1)
+
+
+def rgb_byte(rgb, divisor):
+    return np.rint(rgb / divisor).astype(np.uint8) if divisor != 1 else rgb
 
 
 def rejilla_tesela(tif):
     """Mantiene unos 76,8 m de contexto y la afín original de la ortofoto."""
     a, b, _, d, e, _, *_ = tif.transform
-    resolucion = next((r for r in (0.15, 0.20, 0.25) if np.allclose((a, -e), (r, r))), None)
-    if b != 0 or d != 0 or resolucion is None:
-        raise ValueError(f"Ortofoto sin rejilla norte-arriba compatible (15, 20 o 25 cm): {tif.name}")
-    return round(76.8 / resolucion)
+    if b != 0 or d != 0 or not np.isfinite(a) or a <= 0 or not np.isclose(a, -e, atol=0):
+        raise ValueError(f"Se requieren píxeles cuadrados en una rejilla norte-arriba: {tif.name}")
+    return max(1, round(76.8 / a))
+
+
+def id_tesela(tif, fila, columna, anio):
+    """Identifica una ventana con el año del vuelo y la hoja TIFF completa."""
+    return f"{Path(tif).name}__{anio}_f{fila}_c{columna}"
+
+
+def validar_anio_indice(indice, anio):
+    """El índice anterior al cambio de formato corresponde a la campaña 2023."""
+    if "anio" in indice:
+        correcto = indice.anio.eq(anio).all()
+    else:
+        correcto = anio == 2023
+    if not correcto:
+        raise ValueError(f"El índice de teselas no corresponde a la campaña {anio}")
 
 
 def comprobar_metadatos(ortofotos, documento, anio):

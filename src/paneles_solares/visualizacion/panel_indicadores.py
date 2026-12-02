@@ -6,6 +6,7 @@ import gzip
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
 
 import geopandas as gpd
 import numpy as np
@@ -37,14 +38,16 @@ def ficha_recorte(ventana, poligonos, estado, ancho, alto):
             "area": round(union.area, 4), "mascara": shapely.geometry.mapping(shapely.set_precision(forma, .01))}
 
 
-def exploracion_historica(detecciones, municipios, tecnologia):
+def exploracion_historica(detecciones, municipios, tecnologia, anio, cobertura, alcance):
     if not tecnologia:
         return {}, {}, {}
     manifiesto = ruta_proyecto(tecnologia["manifiesto"])
     if huella_archivo(manifiesto) != tecnologia["sha256"]:
         raise ValueError("El manifiesto del visor difiere del usado para publicar")
     muestras, cajas, capas = {}, {}, {}
-    entradas = list(ventanas_revisadas(manifiesto, 2023, detecciones.crs))
+    entradas = list(ventanas_revisadas(manifiesto, anio, detecciones.crs))
+    if not entradas:
+        return {}, {}, {}
     for fila, ventana, poligonos in entradas:
         fichas = muestras.setdefault(fila.ventana, {})
         fichas[str(fila.anio)] = ficha_recorte(ventana, poligonos, fila.estado, int(fila.ancho), int(fila.alto))
@@ -58,10 +61,11 @@ def exploracion_historica(detecciones, municipios, tecnologia):
     fichas = {}
     for f in sitios_municipio.drop_duplicates("id").to_crs(4326).itertuples():
         ventana = cajas[f.id]
-        vecinos = detecciones.sindex.query(ventana, predicate="intersects")
-        cortes = detecciones.geometry.iloc[vecinos].intersection(ventana)
-        poligonos = [p for corte in cortes for p in shapely.get_parts(corte) if p.area > 0]
-        muestras[f.id]["2023"] = ficha_recorte(ventana, poligonos, "modelo", 512, 512)
+        if (anio, alcance) == (2023, "regional") or cobertura.covers(ventana):
+            vecinos = detecciones.sindex.query(ventana, predicate="intersects")
+            cortes = detecciones.geometry.iloc[vecinos].intersection(ventana)
+            poligonos = [p for corte in cortes for p in shapely.get_parts(corte) if p.area > 0]
+            muestras[f.id][str(anio)] = ficha_recorte(ventana, poligonos, "modelo", 512, 512)
         fichas[f.id] = {
             "codigo": f.codigo if pd.notna(f.codigo) else "",
             "municipio": f.municipio if pd.notna(f.municipio) else "Fuera del límite municipal",
@@ -78,8 +82,12 @@ def exploracion_historica(detecciones, municipios, tecnologia):
 
 
 def contexto_cartografico(procedencia, ids):
-    if "inventario" not in procedencia or not EDIFICIOS_CATASTRO.is_file():
+    registro = procedencia.get("inferencia", {})
+    catastro = ruta_proyecto(registro.get("catastro", EDIFICIOS_CATASTRO))
+    if "inventario" not in procedencia or not catastro.is_file():
         return {}
+    if registro.get("catastro_sha256") and huella_archivo(catastro) != registro["catastro_sha256"]:
+        raise ValueError("La cartografía del visor difiere de la usada durante la inferencia")
     inventario = ruta_proyecto(procedencia["inventario"])
     contexto = {}
     for capa, campos in {"edificios": ["id_edificio", "uso_del_suelo"],
@@ -93,7 +101,7 @@ def contexto_cartografico(procedencia, ids):
         if relaciones.empty:
             continue
         valores = ",".join("'" + valor.replace("'", "''") + "'" for valor in sorted(relaciones[clave].unique()))
-        entidades = gpd.read_file(EDIFICIOS_CATASTRO, layer=capa, columns=campos, where=f"{clave} IN ({valores})")
+        entidades = gpd.read_file(catastro, layer=capa, columns=campos, where=f"{clave} IN ({valores})")
         relaciones = relaciones.loc[relaciones[clave].isin(entidades[clave])]
         contexto[capa] = {"geojson": geojson(entidades, .000002),
                            "relaciones": relaciones.groupby("id_deteccion")[clave].agg(list).to_dict()}
@@ -130,7 +138,22 @@ def crear_panel(salida, total, resumen, mensual, municipios, detecciones, proced
     cartografia = densidad_municipal(cartografia, cobertura)
     campos_cobertura = ["codigo", "cobertura_km2", "cobertura_pct", "densidad_m2_km2"]
     tablas = resumen.merge(cartografia[campos_cobertura], on="codigo", how="left", validate="one_to_one")
-    muestras, historico, observados = exploracion_historica(detecciones, municipios, procedencia.get("tecnologia"))
+    anio = total["anio"]
+    shapely.prepare(cobertura)
+    muestras, historico, observados = exploracion_historica(
+        detecciones, municipios, procedencia.get("tecnologia"), anio, cobertura, total["alcance"],
+    )
+    campanias = [*sorted(historico), anio]
+    servicios = {
+        a: f"https://geoservicios.cantabria.es/inspire/rest/services/Ortofoto_{a}_WebMercator/MapServer"
+        for a in campanias if a in (*CAMPANIAS_MANUALES, 2023)
+    }
+    servicio = procedencia.get("servicio_ortofoto")
+    if servicio:
+        url = urlsplit(servicio)
+        if url.scheme != "https" or not url.netloc or url.query or url.fragment:
+            raise ValueError("Indica una URL HTTPS base de MapServer sin consulta ni fragmento")
+        servicios[anio] = servicio.rstrip("/")
     columnas = [c for c in ("id_deteccion", "area_horizontal_m2", "potencia_kwp", "produccion_kwh",
                             "area_evidencia_previa_m2") if c in detecciones]
     deteccion_panel = detecciones if "area_m2" in detecciones else detecciones.assign(area_m2=detecciones.geometry.area)
@@ -141,13 +164,16 @@ def crear_panel(salida, total, resumen, mensual, municipios, detecciones, proced
     datos = {
         "total": total,
         "hipotesis": {"tecnologia": bool(procedencia.get("tecnologia")),
+                      "anio_densidad_tecnologica": (procedencia.get("tecnologia") or {}).get(
+                          "anio_densidad_contemporanea", anio),
                       **{c: procedencia[c] for c in ("densidad_kwp_por_m2_modulo", "perdidas_pct", "pv")}},
         "municipios": geojson(cartografia, 0.00006),
         "detecciones": geojson(deteccion_panel[columnas + ["codigo", "area_m2", "geometry"]], 0.000001),
         "puntos": np.round(np.column_stack((puntos.y, puntos.x)), 7).tolist(),
-        "campanias": [*CAMPANIAS_MANUALES, total["anio"]], "muestras": muestras, "historico": historico,
+        "campanias": campanias, "muestras": muestras, "historico": historico, "ortofotos": servicios,
         "totales_observados": observados,
         "contexto": contexto_cartografico(procedencia, detecciones.id_deteccion),
+        "anio_contexto": procedencia.get("inferencia", {}).get("anio_catastro", 2023),
         "mensual": mensual.groupby("mes")["produccion_kwh"].sum().to_dict(),
         "mensual_municipal": {str(c): grupo.set_index("mes").produccion_kwh.to_dict()
                               for c, grupo in mensual.groupby("codigo")},

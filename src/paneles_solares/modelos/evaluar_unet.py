@@ -1,7 +1,6 @@
 """Evalúa U-Net o DeepLabV3+ sobre el mismo conjunto de test."""
 
 import argparse
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -13,16 +12,21 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from paneles_solares.modelos.metricas import calcular_metricas
-from paneles_solares.modelos.unet import UMBRAL, DatasetPaneles, cargar_modelo
+from paneles_solares.modelos.unet import UMBRAL, DatasetPaneles, cargar_modelo, huella_dataset
 from paneles_solares.rutas import (
     DATASET_UNET,
     EVALUACION_DEEPLAB,
     EVALUACION_UNET,
     EVALUACION_UNET_AFINADO,
     PESOS_DEEPLAB,
-    PESOS_UNET,
     PESOS_UNET_AFINADO,
-    reemplazar_carpeta,
+    RAIZ,
+    carpeta_ejecucion,
+    guardar_json_atomico,
+    huella_archivo,
+    pesos_unet_activos,
+    ruta_proyecto,
+    ruta_registrada,
 )
 
 DATASET = DATASET_UNET
@@ -197,22 +201,16 @@ def crear_visualizacion(
 
 
 def preparar_salida(salida: Path = SALIDA) -> Path:
-    """Prepara las carpetas de revisión junto a la última evaluación terminada."""
+    """Prepara las carpetas de revisión para una evaluación nueva."""
 
-    if salida not in (EVALUACION_UNET, EVALUACION_UNET_AFINADO, EVALUACION_DEEPLAB) or salida.resolve() != salida:
+    if not salida.is_relative_to(RAIZ / "runs") or salida.resolve() != salida:
         raise ValueError(f"Carpeta de evaluación no reconocida: {salida}")
 
-    temporal = salida.with_name(f".{salida.name}_preparando")
-    if temporal.resolve() != temporal:
-        raise ValueError(f"Carpeta temporal no reconocida: {temporal}")
-    if temporal.exists():
-        raise FileExistsError(f"Revisa la evaluación en curso o incompleta: {temporal}")
-
-    temporal.mkdir(parents=True)
+    salida.mkdir(parents=True, exist_ok=False)
 
     for categoria in CATEGORIAS_REVISION:
-        (temporal / categoria).mkdir()
-    return temporal
+        (salida / categoria).mkdir()
+    return salida
 
 
 def evaluar_dataset(
@@ -328,7 +326,7 @@ def guardar_resultados(resultados: list[dict], salida: Path = SALIDA) -> None:
         print(f"{categoria}: {cantidad}")
 
 
-def cargar_deeplab(dispositivo: torch.device) -> nn.Module:
+def cargar_deeplab(dispositivo: torch.device, ruta: Path = PESOS_DEEPLAB) -> nn.Module:
     """Carga el DeepLabV3+ ResNet50 entrenado en Kaggle.
 
     Params:
@@ -345,7 +343,7 @@ def cargar_deeplab(dispositivo: torch.device) -> nn.Module:
         classes=1,
         activation=None,
     )
-    pesos = torch.load(PESOS_DEEPLAB, map_location="cpu", weights_only=True)
+    pesos = torch.load(ruta, map_location="cpu", weights_only=True)
     modelo.load_state_dict(pesos)
     return modelo.to(dispositivo).eval()
 
@@ -355,32 +353,37 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--modelo", choices=("unet", "unet-afinado", "deeplab"), default="unet")
+    parser.add_argument("--pesos", type=ruta_proyecto, help="Checkpoint U-Net ResNet34 por evaluar")
+    parser.add_argument("--salida", type=ruta_proyecto)
     args = parser.parse_args()
+    if args.pesos and args.modelo != "unet":
+        parser.error("--pesos requiere --modelo unet")
 
     dispositivo = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Dispositivo: {dispositivo}")
     print(f"Modelo: {args.modelo} · umbral: {UMBRAL}")
 
-    if args.modelo == "deeplab":
-        modelo = cargar_deeplab(dispositivo)
-        salida = EVALUACION_DEEPLAB
+    if args.modelo == "unet":
+        pesos, base = args.pesos or pesos_unet_activos(), SALIDA
     elif args.modelo == "unet-afinado":
-        modelo = cargar_modelo(PESOS_UNET_AFINADO, dispositivo)
-        salida = EVALUACION_UNET_AFINADO
+        pesos, base = PESOS_UNET_AFINADO, EVALUACION_UNET_AFINADO
     else:
-        modelo = cargar_modelo(PESOS_UNET, dispositivo)
-        salida = SALIDA
-
+        pesos, base = PESOS_DEEPLAB, EVALUACION_DEEPLAB
+    sello = huella_archivo(pesos)
+    modelo = cargar_deeplab(dispositivo, pesos) if args.modelo == "deeplab" else cargar_modelo(pesos, dispositivo)
+    if sello != huella_archivo(pesos):
+        raise ValueError("Los pesos cambiaron al cargar el modelo")
     cargador = crear_cargador_test()
-    temporal = preparar_salida(salida)
-
-    try:
-        resultados = evaluar_dataset(modelo, cargador, dispositivo, temporal)
-        guardar_resultados(resultados, temporal)
-    except (Exception, KeyboardInterrupt):
-        shutil.rmtree(temporal)
-        raise
-    reemplazar_carpeta(temporal, salida)
+    dataset = huella_dataset(DATASET, ("test",))
+    salida = preparar_salida(args.salida or carpeta_ejecucion(base))
+    resultados = evaluar_dataset(modelo, cargador, dispositivo, salida)
+    if huella_dataset(DATASET, ("test",)) != dataset:
+        raise ValueError("El dataset cambió durante la evaluación")
+    guardar_resultados(resultados, salida)
+    guardar_json_atomico(salida / "evaluacion.json", {
+        "modelo": args.modelo, "pesos": ruta_registrada(pesos), "pesos_sha256": sello,
+        "dataset": dataset, "split": "test", "umbral": UMBRAL,
+    }, indent=2)
     print(f"Resultados guardados en: {salida}")
 
 

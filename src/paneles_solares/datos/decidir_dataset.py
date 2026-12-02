@@ -13,8 +13,9 @@ from paneles_solares.datos.coleccion import (
 )
 from paneles_solares.modelos.unet import cargar_modelo, normalizar_rgb
 from paneles_solares.rutas import (
-    PESOS_UNET,
     PESOS_YOLO,
+    bloquear_ejecucion,
+    pesos_unet_activos,
 )
 
 # La validación solo sale de imágenes aleatorias para que sea representativa.
@@ -29,7 +30,6 @@ UMBRAL_UNET = 0.30
 MINIMO_PIXELES = 10
 
 MODELO_YOLO = PESOS_YOLO
-MODELO_UNET = PESOS_UNET
 
 IMGSZ = 640
 DEVICE_YOLO = 0
@@ -106,7 +106,7 @@ def cargar_modelos() -> tuple[object, torch.nn.Module, torch.device]:
 
     modelo_yolo = YOLO(str(MODELO_YOLO))
 
-    modelo_unet = cargar_modelo(MODELO_UNET, dispositivo)
+    modelo_unet = cargar_modelo(pesos_unet_activos(), dispositivo)
 
     return modelo_yolo, modelo_unet, dispositivo
 
@@ -318,9 +318,13 @@ def decidir_dataset(manifest: pd.DataFrame) -> pd.DataFrame:
 
     pendientes = manifest[(manifest["estado"] == "valida") & (manifest["uso"] == "pendiente")]
     negativas = pendientes[pendientes["tipo"] == "negativa"]
+    confirmadas = negativas.index[negativas.origen.eq("preetiquetado_unet")
+                                  & negativas.revision_origen.eq("LabelMe: revisión completa")
+                                  & pd.to_numeric(negativas.propuesta_instancias, errors="coerce").gt(0)]
+    asignar_uso(manifest, confirmadas, "train", "falso positivo de U-Net confirmado en LabelMe")
 
     # De las negativas guardamos todos los falsos positivos y algunos fondos fáciles.
-    faciles = analizar_negativas(manifest, negativas)
+    faciles = analizar_negativas(manifest, negativas.drop(confirmadas))
     cantidad = min(MAX_NEGATIVAS_FACILES, len(faciles))
 
     if cantidad > 0:
@@ -371,9 +375,9 @@ def mostrar_resumen(manifest: pd.DataFrame) -> None:
 def main() -> None:
     """Carga el manifest, decide el dataset y guarda el resultado."""
 
-    manifest = cargar_manifest(MANIFEST)
-    manifest = decidir_dataset(manifest)
-    guardar_manifest(manifest, MANIFEST)
+    with bloquear_ejecucion(POOL):
+        manifest = decidir_dataset(cargar_manifest(MANIFEST))
+        guardar_manifest(manifest, MANIFEST)
     mostrar_resumen(manifest)
 
 

@@ -12,7 +12,7 @@ La cartografía de edificaciones describe el contexto. La superficie regional us
 
 ## Rejilla espacial de la inferencia
 
-Las ventanas contienen aproximadamente 76,8 m por lado. Para rejillas de 20 y 25 cm se remuestrea el RGB al tamaño de entrada de U-Net. Se recupera la cuadrícula nativa de probabilidades antes de aplicar el umbral y se vectorizan los positivos con la afín original. La rejilla de 15 cm utiliza el camino directo. Se aplica U-Net a 2023. Las ventanas anteriores se leen exclusivamente desde las anotaciones LabelMe y su georreferencia.
+Las ventanas contienen aproximadamente 76,8 m por lado. El lado en píxeles se obtiene de la afín del TIFF. Se admite una rejilla norte-arriba, de píxel cuadrado y en EPSG:25830. La U-Net recibe imágenes de 512 × 512 y el flujo devuelve las probabilidades a la rejilla nativa antes del umbral. LabelMe usa la misma lectura RGB y dibuja en los píxeles nativos. Revisar una ortofoto de 16 bits requiere declarar su escala. Las campañas publicadas de 2014, 2017 y 2020 conservan sus anotaciones manuales.
 
 ## Salidas por campaña
 
@@ -38,7 +38,7 @@ El HTML compartible incorpora totales, geometrías, series agregadas y las ficha
 
 En «Comparar observaciones en los mismos recortes» se muestran las transiciones entre estados anotados para un par de campañas. Los recuentos se refieren a ventanas con revisión en ambos años. Sirven para localizar recortes y examinar las imágenes de los dos vuelos. [Análisis y límites de interpretación](analisis_resultados.pdf)
 
-Reconstruye el [HTML compartible](panel_indicadores.html) desde una publicación ya calculada con `.\.venv\Scripts\python.exe -m paneles_solares.visualizacion.panel_indicadores runs/campanias/2023_publicada --compartir docs/panel_indicadores.html`. El perfil de un día medio usa el año meteorológico de la serie seleccionada y permite escoger el mes.
+El README describe cómo recalcular la publicación en una carpeta nueva. Para regenerar el HTML de esa copia, usa `python -m paneles_solares.visualizacion.panel_indicadores runs/campanias/2023/reproducida`. El perfil de un día medio usa el año meteorológico de la serie seleccionada y permite escoger el mes.
 
 PVGIS usa una referencia municipal ponderada por área, silicio cristalino, horizonte del terreno, montaje ventilado y un sistema de 1 kWp. La potencia DC estimada multiplica el área de módulos por la densidad del escenario. PVGIS aplica las pérdidas una vez. La producción se refiere a un parque fijo operando todo el periodo meteorológico de la estimación. Las fechas de adquisición de la ortofoto determinan la población observada y se gestionan de forma independiente al año meteorológico.
 
@@ -72,7 +72,46 @@ El generador escribe la sensibilidad y las tablas numéricas `densidad_municipal
 
 ## Etiquetado y validación
 
-Los datos de aprendizaje, pesos y anotaciones permanecen disponibles en sus carpetas. Etiquete polígonos de clase `panel_solar` con LabelMe y conserve un JSON revisado también para negativos. Los módulos `etiquetado.crear_labeling`, `etiquetado.incorporar_labeling`, `datos.decidir_dataset` y `datos.sincronizar` preparan el pool y las versiones para U-Net y YOLO. `modelos.evaluar_unet` realiza las métricas. Los mismos negativos y positivos delimitados de forma independiente sirven para revisar nuevas versiones del modelo. Para estimar el error territorial use un diseño aleatorio estratificado que incluya teselas sin detección y valide el área por campaña.
+Empieza por lotes de 15 a 30 imágenes. Prioriza discrepancias conocidas, instalaciones omitidas con evidencia independiente y detecciones de geometría dudosa. Prepara tandas pequeñas de descartes del visor para confirmar si contienen falsos positivos recuperables. Una presencia anotada en el visor se refiere a un emplazamiento y orienta la búsqueda en la tesela completa.
+
+~~~powershell
+$python = ".\.venv\Scripts\python.exe"
+$lote = "data/labeling/lotes/2023/positivo-piloto"
+& $python -m paneles_solares.etiquetado.preetiquetar --visor data/datasets/seguimiento/seguimiento.sqlite --salida $lote --limite 20
+& .\.venv\Scripts\labelme.exe "$lote/images" --labels panel_solar --flags revisada,dudosa,descartar
+& $python -m paneles_solares.etiquetado.incorporar_labeling --lote $lote
+~~~
+
+LabelMe abre cada PNG y su JSON asociado. Revisa toda la imagen. Puedes conservar los polígonos, mover vértices, borrar falsos positivos o dibujar instalaciones omitidas con la clase `panel_solar`. Marca `revisada` y guarda, incluso si aceptas la propuesta tal cual o la imagen queda sin polígonos. Si el recorte es dudoso o inutilizable, activa también `dudosa` o `descartar` para excluirlo del entrenamiento. Abre otra carpeta de lote para cada ronda.
+
+El exportador del visor reutiliza los PNG de `seguimiento/images/AAAA/` y las observaciones de `seguimiento.sqlite`. Excluye las ventanas con revisión LabelMe completa y las que pisan zonas de validación o test, incluso entre campañas. Se necesitan los TIFF de referencia para georreferenciar las reservas antiguas. Si están en otra ruta, usa `--ortofotos-reservas`. Usa `--solo-descartes --cupo-descartes 5` para una ronda específica. Para datos nuevos usa `--indice` con `--detecciones` o una `--seleccion` CSV de columnas `tile_id,evidencia`. En el CSV, los valores `discrepancia`, `presencia` y `descarte` permiten incluir zonas donde U-Net no marcó polígonos. `--max-candidatas` acota el trabajo de inferencia del lote.
+
+La incorporación conserva las propuestas sin confirmar en el lote. Las confirmadas entran al pool con sus metadatos. Un negativo confirmado que elimina una propuesta puede aportar un falso positivo difícil. Un negativo sin propuesta se registra como `no_usar`. Las particiones actuales se conservan. Tras revisar los ejemplos incorporados, `datos.decidir_dataset` asigna el uso de los válidos pendientes y `datos.sincronizar` materializa las versiones para U-Net y YOLO. Los lotes dirigidos sirven para entrenamiento y la evaluación sigue usando las divisiones existentes.
+
+## Entrenamiento, evaluación y promoción
+
+El entrenamiento local guarda `best.pt` bajo `runs/entrenamiento/unet_resnet34/<ejecución>/` y registra el dataset, los pesos iniciales y las métricas en `entrenamiento.json`. Usa `--salida` para elegir un directorio nuevo. Evalúa y activa explícitamente el candidato elegido.
+
+~~~powershell
+& $python -m paneles_solares.modelos.evaluar_unet --pesos runs/entrenamiento/unet_resnet34/MI_EJECUCION/best.pt
+& $python -m paneles_solares.modelos.promover_unet runs/entrenamiento/unet_resnet34/MI_EJECUCION/best.pt
+~~~
+
+La promoción verifica que los pesos encajan en ResNet34, guarda una copia por SHA-256 y cambia el puntero local `weights/unet_activo.json`. Para volver al original, promueve explícitamente `weights/unet_resnet34.pt`. Puedes fijar `--pesos` en la inferencia o en el preetiquetado para comparar modelos.
+
+## Preparar el próximo vuelo
+
+Coloca los TIFF de cada campaña en una carpeta propia. El manifiesto de adquisición debe declarar `anio` y un objeto `hojas` con una entrada por nombre de TIFF. Cada hoja lleva `desde` y `hasta` en formato ISO, tomados de sus metadatos definitivos. Para una hoja RGB de 8 bits usa `divisor_rgb: 1`. Usa `257` para RGB de 16 bits con rango completo confirmado. Si el producto final tiene otra codificación, comprueba su escala antes de ampliar el lector.
+
+El publicador crea una ejecución en `runs/campanias/<año>/`. `--bbox` permite probar una extensión reducida en EPSG:25830. La inferencia directa guarda en `runs/indicadores/<año>/` y la regional se puede reanudar indicando la misma salida incompleta y las mismas entradas. La generación del índice puede ejecutarse por separado con `geografia.teselas`. Las ejecuciones finalizadas requieren una carpeta nueva.
+
+Si se interrumpe el publicador durante la inferencia, ejecuta `modelos.indicadores_unet` con el mismo índice `teselas.csv`, campaña, TIFF, metadatos, cartografía, pesos y la subcarpeta `detecciones` de esa salida. Después, publica con `--inventario` en una carpeta nueva. Si dispones de cartografía de referencia actualizada, usa `--catastro` con un GeoPackage compatible. La ficha y el visor identifican el año de esa cartografía.
+
+~~~powershell
+& $python -m paneles_solares.campania --anio 2026 --ortofotos data/pnoa/2026 --metadatos-ortofoto data/pnoa/metadatos-2026.json
+~~~
+
+Este comando queda preparado para cuando se disponga del producto. El fondo oficial del panel se activa con `--servicio-ortofoto` y la URL base confirmada del MapServer. El catálogo automático LiDAR corresponde al vuelo de 2023. En una campaña nueva se pueden aportar ajustes fechados y ligados a su propio inventario, o aplicar la referencia plana en ausencia de planos aceptados. La meteorología es una entrada independiente y se selecciona entre los años disponibles de PVGIS. La sensibilidad tecnológica usa la referencia de mercado más reciente documentada hasta el año de la campaña. La ficha de procedencia indica qué año se adoptó.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

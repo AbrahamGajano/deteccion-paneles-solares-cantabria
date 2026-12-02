@@ -127,8 +127,9 @@ if (DATOS.hipotesis.tecnologia) {
   salida("evidencia-previa").value = t.area_horizontal_m2 ? 100 * t.area_evidencia_previa_m2 / t.area_horizontal_m2 : 0;
   salida("fraccion-previa").textContent = fraccion(t.area_evidencia_previa_m2);
   salida("resultado-tecnologico").textContent =
-    "Las anotaciones manuales de 2014, 2017 y 2020 acreditan presencia en el emplazamiento. La fecha de los módulos actuales " +
-    "depende de su persistencia o sustitución. La tabla muestra escenarios para tecnología de 2010 en adelante.";
+    "Las anotaciones manuales acreditan presencia en el emplazamiento. La fecha de los módulos actuales " +
+    "depende de su persistencia o sustitución. La densidad de mercado más reciente utilizada corresponde a " +
+    DATOS.hipotesis.anio_densidad_tecnologica + ".";
   for (const [clave, etiqueta] of Object.entries({
     persistencia_baja: "Tecnología de 2010 y 0,9 % de degradación anual",
     persistencia_alta: "Persistencia y tecnología más reciente compatible",
@@ -194,6 +195,7 @@ function leyenda() {
   });
 }
 const oficial = t.anio;
+const vuelosManuales = DATOS.campanias.filter(anio => anio !== oficial);
 const campania = () => Number(salida("anio").value);
 const municipal = () => salida("municipio").value;
 const nombres = new Map(DATOS.tablas.map(m => [m.codigo, m]));
@@ -202,13 +204,14 @@ const detecciones = DATOS.detecciones.features;
 const porId = new Map(detecciones.map((f, i) => [f.properties.id_deteccion, i]));
 const fuentes = {positiva: "Paneles anotados", ausente: "Ausencia anotada", modelo: "Segmentación U-Net"};
 const coloresFuente = {positiva: "#21aaff", ausente: "#c8d4dd", modelo: "#ffb934"};
-const servicioOrtofoto = anio =>
-  `https://geoservicios.cantabria.es/inspire/rest/services/Ortofoto_${anio}_WebMercator/MapServer`;
-const urlOrtofoto = anio => servicioOrtofoto(anio) + "/tile/{z}/{y}/{x}";
+const urlOrtofoto = anio => {
+  const servicio = DATOS.ortofotos[anio];
+  return servicio ? servicio + "/tile/{z}/{y}/{x}" : "";
+};
 function urlRecorte(anio, limites) {
   const consulta = new URLSearchParams({bbox: limites.join(","), bboxSR: 25830, imageSR: 25830,
     size: "400,400", format: "jpg", dpi: 96, f: "image"});
-  return servicioOrtofoto(anio) + "/export?" + consulta;
+  return DATOS.ortofotos[anio] + "/export?" + consulta;
 }
 const ortofoto = L.tileLayer(urlOrtofoto(oficial), {
   maxNativeZoom: 19, maxZoom: 22, noWrap: true,
@@ -277,6 +280,14 @@ for (const [id, ids] of Object.entries(contexto.edificios?.relaciones || {})) {
 function opcionesTemporales() {
   for (const anio of DATOS.campanias) salida("anio").add(new Option(anio, anio));
   salida("anio").value = oficial;
+  salida("enlace-resultados").textContent = `Resultados de ${oficial}`;
+  salida("titulo-resultados").textContent = `Resultados regionales de ${oficial}`;
+  salida("nombre-contexto").textContent = `Edificio y parcela de ${DATOS.anio_contexto}`;
+  for (const [i, desde] of vuelosManuales.entries()) {
+    for (const hasta of vuelosManuales.slice(i + 1)) {
+      salida("intervalo-manual").add(new Option(`${desde} → ${hasta}`, `${desde},${hasta}`));
+    }
+  }
   for (const m of [...DATOS.tablas].sort((a, b) => a.municipio.localeCompare(b.municipio, "es"))) {
     salida("municipio").add(new Option(m.municipio, m.codigo));
   }
@@ -287,10 +298,13 @@ function opcionesTemporales() {
 
 function actualizarFondo() {
   const tipo = salida("fondo").value;
-  const nuevo = tipo === "ortofoto" ? ortofoto : tipo === "calles" ? calles : null;
-  salida("estado-fondo").hidden = true;
+  const url = urlOrtofoto(campania());
+  const nuevo = tipo === "ortofoto" && url ? ortofoto : tipo === "calles" ? calles : null;
+  const sinServicio = tipo === "ortofoto" && !url;
+  salida("estado-fondo").textContent = sinServicio ? "Esta campaña no tiene un servicio de ortofoto configurado." : "";
+  salida("estado-fondo").hidden = !sinServicio;
   if (fondoActivo && fondoActivo !== nuevo) mapa.removeLayer(fondoActivo);
-  if (tipo === "ortofoto") ortofoto.setUrl(urlOrtofoto(campania()));
+  if (nuevo === ortofoto) ortofoto.setUrl(url);
   if (nuevo && nuevo !== fondoActivo) nuevo.addTo(mapa);
   fondoActivo = nuevo;
 }
@@ -432,15 +446,19 @@ function mostrarRecortes(muestra) {
     caja.append(boton);
     const marco = etiqueta("div", "", "foto-recorte");
     const img = document.createElement("img");
-    img.src = urlRecorte(anio, muestra.limites);
-    img.alt = `Ortofoto pública de ${muestra.municipio}, ${anio}`;
-    img.addEventListener("error", () => {
-      img.replaceWith(etiqueta("p", "Ortofoto en línea no disponible", "ortofoto-no-disponible"));
-    });
-    marco.append(img);
+    if (DATOS.ortofotos[anio]) {
+      img.src = urlRecorte(anio, muestra.limites);
+      img.alt = `Ortofoto pública de ${muestra.municipio}, ${anio}`;
+      img.addEventListener("error", () => {
+        img.replaceWith(etiqueta("p", "Ortofoto en línea no disponible", "ortofoto-no-disponible"));
+      });
+      marco.append(img);
+    } else {
+      marco.append(etiqueta("p", "Ortofoto en línea no disponible", "ortofoto-no-disponible"));
+    }
     if (dato) marco.append(svgMascara(dato));
     caja.append(marco);
-    const estado = !dato ? "Sin revisión manual" :
+    const estado = !dato ? (anio === oficial ? "Recorte sin cobertura completa de inferencia" : "Sin revisión manual") :
       dato.estado === "modelo" && !dato.area ? "Sin máscara U-Net en el recorte" : fuentes[dato.estado];
     caja.append(etiqueta("p", estado + (dato?.area ? " · " + numero.format(dato.area) + " m² en el recorte" : ""), "nota"));
     recortes.append(caja);
@@ -641,15 +659,15 @@ function actualizar(centrado = false) {
   const regional = anio === oficial;
   salida("indicador").disabled = !regional;
   salida("filtro-observacion").hidden = regional;
-  salida("comparacion-manual").hidden = regional || !DATOS.historico[anio];
-  salida("filtro-comun").hidden = regional;
+  salida("comparacion-manual").hidden = regional || vuelosManuales.length < 2;
+  salida("filtro-comun").hidden = regional || vuelosManuales.length < 2;
   salida("filtro-uso").hidden = !regional || !contexto.edificios;
   salida("ver-contexto").disabled = !usaContexto;
   salida("ver-ventanas").disabled = regional;
   salida("escala").hidden = !regional;
   leyenda();
   salida("alcance").textContent = regional
-    ? (t.alcance === "prueba" ? "2023 · Área de prueba segmentada con U-Net." : "2023 · Total de la zona procesada con U-Net. El municipio filtra el mapa y los registros.")
+    ? (t.alcance === "prueba" ? `${anio} · Área de prueba segmentada con U-Net.` : `${anio} · Total de la zona procesada con U-Net. El municipio filtra el mapa y los registros.`)
     : DATOS.historico[anio] ? `${anio} · Total de la muestra manual de esta campaña. La revisión cubre únicamente los recortes. Las campañas históricas carecen de un total regional y de un cálculo de potencia o energía.`
       : `${anio} · Ortofoto disponible en línea. Esta publicación no incluye las anotaciones de la campaña.`;
   actualizarTotalesCampania(anio);

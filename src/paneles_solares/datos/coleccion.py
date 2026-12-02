@@ -1,6 +1,7 @@
 """Rutas y funciones comunes para trabajar con los manifests."""
 
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import pandas as pd
 
@@ -33,6 +34,9 @@ CAMPOS = [
     "ancho",
     "alto",
     "num_edificios",
+    "anio", "ventana", "xmin", "ymin", "xmax", "ymax", "crs",
+    "revision_origen", "zonas_reservadas", "modelo_sha256", "propuesta_instancias", "evidencia",
+    "fuente_imagen", "imagen_sha256",
 ]
 
 
@@ -49,11 +53,12 @@ def cargar_manifest(ruta: Path = MANIFEST) -> pd.DataFrame:
     if not ruta.exists():
         return pd.DataFrame(columns=CAMPOS)
 
-    return pd.read_csv(
+    tabla = pd.read_csv(
         ruta,
         dtype=object,  # Permite actualizar campos con números y conservar los vacíos.
         keep_default_na=False,
     )
+    return tabla.reindex(columns=[*tabla.columns, *[campo for campo in CAMPOS if campo not in tabla]], fill_value="")
 
 
 def guardar_manifest(
@@ -69,11 +74,13 @@ def guardar_manifest(
 
     ruta.parent.mkdir(parents=True, exist_ok=True)
 
-    manifest.sort_values("tile_id").to_csv(
-        ruta,
-        index=False,
-        encoding="utf-8",
-    )
+    with NamedTemporaryFile(dir=ruta.parent, suffix=".tmp", delete=False) as archivo:
+        temporal = Path(archivo.name)
+    try:
+        manifest.sort_values("tile_id").to_csv(temporal, index=False, encoding="utf-8")
+        temporal.replace(ruta)
+    finally:
+        temporal.unlink(missing_ok=True)
 
 
 def nueva_fila(registro: dict, origen: str) -> dict:
@@ -98,10 +105,10 @@ def nueva_fila(registro: dict, origen: str) -> dict:
     return fila
 
 
-def rutas_muestra(carpeta: Path, tile_id: str) -> tuple[Path, Path]:
+def rutas_muestra(carpeta: Path, tile_id: str, *, juntas=False) -> tuple[Path, Path]:
     """Devuelve el PNG de images/ y el JSON de annotations/ para tile_id."""
 
     imagen = carpeta / "images" / f"{tile_id}.png"
-    anotacion = carpeta / "annotations" / f"{tile_id}.json"
+    anotacion = carpeta / ("images" if juntas else "annotations") / f"{tile_id}.json"
 
     return imagen, anotacion

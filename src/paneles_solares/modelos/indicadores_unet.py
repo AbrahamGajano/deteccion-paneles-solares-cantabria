@@ -20,7 +20,12 @@ from paneles_solares.datos.inventario import superficies_cubiertas
 from torch import nn
 
 from paneles_solares.geografia.catastro import relacionar
-from paneles_solares.geografia.ortofotos import comprobar_metadatos, divisor_rgb, rejilla_tesela
+from paneles_solares.geografia import ortofotos as lectura_ortofotos
+from paneles_solares.geografia.ortofotos import (
+    comprobar_metadatos, divisor_rgb, leer_rgb, rejilla_tesela, rgb_byte, validar_anio_indice,
+)
+from paneles_solares.geografia.teselas import anio_referencia
+from paneles_solares.modelos import unet
 from paneles_solares.modelos.unet import (
     TAM_ENTRADA,
     UMBRAL,
@@ -35,9 +40,12 @@ from paneles_solares.rutas import (
     PESOS_UNET,
     PNOA,
     RAIZ,
+    bloquear_ejecucion,
+    carpeta_ejecucion,
     huella_archivo,
-    reemplazar_carpeta,
+    pesos_unet_activos,
     ruta_proyecto,
+    ruta_registrada,
 )
 
 INDICE = INDICE_TESELAS
@@ -83,8 +91,11 @@ def cargar_datos(pesos: Path = PESOS_UNET) -> tuple[pd.DataFrame, gpd.GeoDataFra
     if indice.tile_id.duplicated().any():
         raise ValueError("El índice contiene teselas repetidas")
 
-    if "id_edificio" not in edificios or edificios.anio_fuente.ne(2023).any():
-        raise ValueError("Prepara primero la referencia oficial de 2023")
+    if "id_edificio" not in edificios:
+        raise ValueError("La cartografía de referencia requiere id_edificio")
+    anio_catastro = anio_referencia(edificios)
+    if "anio_catastro" in indice and not indice.anio_catastro.eq(anio_catastro).all():
+        raise ValueError("El índice de teselas usa otro año de cartografía de referencia")
     edificios = edificios.reset_index(drop=True)
     municipios["codigo"] = municipios["codigo"].astype(str)
     return indice, edificios, municipios
@@ -175,18 +186,12 @@ def asociar_municipios(
 def predecir_lote(
     modelo: nn.Module, dispositivo: torch.device, imagenes: list[np.ndarray], tam=TAM_ENTRADA
 ) -> list[np.ndarray]:
-    """Aplica la normalización y el umbral de evaluar_unet.py.
+    """Devuelve máscaras con el umbral de referencia en la rejilla nativa."""
+    return [p >= UMBRAL for p in probabilidades_lote(modelo, dispositivo, imagenes, tam)]
 
-    Args:
-        modelo: Modelo cargado para esta fase.
-        dispositivo: CPU o GPU utilizada por el modelo.
-        imagenes: Carpeta de imágenes del test.
 
-    Returns:
-        list[np.ndarray]: Máscaras binarias recortadas al tamaño original de cada
-            imagen.
-    """
-
+def probabilidades_lote(modelo, dispositivo, imagenes, tam=TAM_ENTRADA):
+    """Remuestrea a 512 × 512 y devuelve probabilidades en píxeles nativos."""
     tamanos = [imagen.shape[:2] for imagen in imagenes]
     preparadas = np.zeros((len(imagenes), tam, tam, 3), dtype=np.float32)
     for indice, (imagen, (alto, ancho)) in enumerate(zip(imagenes, tamanos)):
@@ -204,7 +209,7 @@ def predecir_lote(
                                                               mode="bilinear", align_corners=False)
         probabilidades = probabilidades[:, 0].cpu().numpy()
     return [
-        probabilidades[i, :alto, :ancho] >= UMBRAL
+        probabilidades[i, :alto, :ancho]
         for i, (alto, ancho) in enumerate(tamanos)
     ]
 
@@ -379,11 +384,10 @@ def procesar_teselas(
                 activas = [i for i, zona in enumerate(zonas) if not zona.is_empty]
                 if activas:
                     imagenes = [
-                        np.moveaxis(tif.read([1, 2, 3], window=ventanas[i]), 0, -1)
+                        leer_rgb(tif, ventanas[i])
                         for i in activas
                     ]
-                    rgb = ([np.rint(imagen / divisor).astype(np.uint8) for imagen in imagenes]
-                           if divisor != 1 else imagenes)
+                    rgb = [rgb_byte(imagen, divisor) for imagen in imagenes]
                     mascaras = predecir_lote(modelo, dispositivo, rgb, tam)
                     for i, mascara, imagen in zip(activas, mascaras, imagenes):
                         transformacion = tif.window_transform(ventanas[i])
@@ -557,7 +561,7 @@ def guardar_resultados(
 
 
 def comparar_cobertura(detecciones, edificios):
-    """Mide el efecto del filtro de edificios sobre las mismas predicciones de 2023."""
+    """Compara la superficie detectada dentro y fuera de los edificios de referencia."""
     interiores = []
     for geometria in detecciones.geometry:
         posiciones = edificios.sindex.query(geometria, predicate="intersects")
@@ -654,27 +658,42 @@ def main() -> None:
     global SALIDA, INDICE, EDIFICIOS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bbox", type=float, nargs=4, help="Zona EPSG:25830 para una prueba")
-    parser.add_argument("--indice", type=Path, default=INDICE)
-    parser.add_argument("--catastro", type=Path, default=EDIFICIOS)
+    parser.add_argument("--indice", type=ruta_proyecto)
+    parser.add_argument("--catastro", type=ruta_proyecto, default=EDIFICIOS)
     parser.add_argument("--limite", type=int, help="Número máximo de teselas para medir tiempos")
     parser.add_argument("--ortofotos", type=ruta_proyecto, default=PNOA)
-    parser.add_argument("--pesos", type=ruta_proyecto, default=PESOS_UNET)
+    parser.add_argument("--pesos", type=ruta_proyecto)
     parser.add_argument("--anio", type=int, default=2023)
     parser.add_argument("--metadatos-ortofoto", type=ruta_proyecto)
     parser.add_argument("--salida", type=ruta_proyecto)
     args = parser.parse_args()
-    if args.anio != 2023 and args.metadatos_ortofoto is None:
-        parser.error("Indica --metadatos-ortofoto para verificar el año de adquisición")
-    fuente = (comprobar_metadatos(args.ortofotos, args.metadatos_ortofoto, args.anio)
-              if args.metadatos_ortofoto else None)
-    INDICE, EDIFICIOS = args.indice, args.catastro
-    destino = args.salida or (
-        ruta_proyecto(f"runs/prueba_{args.anio}/indicadores") if args.bbox or args.limite else SALIDA
-    )
+    if args.anio != 2023 and (args.metadatos_ortofoto is None or args.indice is None):
+        parser.error("Indica --metadatos-ortofoto y --indice para la campaña elegida")
+    INDICE, EDIFICIOS = args.indice or INDICE_TESELAS, args.catastro
+    args.pesos = args.pesos or pesos_unet_activos()
+    destino = args.salida or carpeta_ejecucion(ruta_proyecto("runs/indicadores"), args.anio)
     destino = destino.resolve()
     if destino == RAIZ / "runs" or not destino.is_relative_to(RAIZ / "runs"):
         parser.error("La detección necesita una carpeta de salida dentro de runs/.")
+    with bloquear_ejecucion(destino):
+        if destino.exists():
+            parser.error(f"La salida ya existe: {destino}. Indica otra ejecución.")
+        ejecutar_inferencia(args, destino, parser)
+
+
+def ejecutar_inferencia(args, destino, parser):
+    global SALIDA
+    fuente = (comprobar_metadatos(args.ortofotos, args.metadatos_ortofoto, args.anio)
+              if args.metadatos_ortofoto else None)
     indice, edificios, municipios = cargar_datos(args.pesos)
+    validar_anio_indice(indice, args.anio)
+    huella_catastro = huella_archivo(EDIFICIOS)
+    ficha_indice = INDICE.with_suffix(".json")
+    if ficha_indice.is_file():
+        referencia_indice = json.loads(ficha_indice.read_text(encoding="utf-8"))
+        if (referencia_indice.get("anio", args.anio) != args.anio
+                or referencia_indice.get("referencia_sha256", huella_catastro) != huella_catastro):
+            raise ValueError("La ficha del índice corresponde a otra campaña o cartografía")
     territorio = union_all(municipios.geometry)
     if args.bbox:
         territorio = territorio.intersection(box(*args.bbox))
@@ -700,22 +719,30 @@ def main() -> None:
     extensiones = comprobar_ortofotos(indice, edificios.crs, args.ortofotos, metadatos)
     edificios = asociar_municipios(edificios, municipios)
     dispositivo = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    huella_modelo = huella_archivo(args.pesos)
     modelo = cargar_modelo(args.pesos, dispositivo)
+    if huella_modelo != huella_archivo(args.pesos):
+        raise ValueError("Los pesos cambiaron al cargar el modelo")
     print(
         f"Dispositivo: {dispositivo}; teselas: {len(indice)}; edificios: {len(edificios)}"
     )
     inicio = time.perf_counter()
     referencia = {
-        "modelo_sha256": huella_archivo(args.pesos),
+        "modelo_sha256": huella_modelo,
+        "modelo": ruta_registrada(args.pesos),
         "anio": args.anio,
         "ortofotos": str(args.ortofotos),
         "adquisicion": fuente,
         "archivos_tiff": {nombre: [ruta.stat().st_size, ruta.stat().st_mtime_ns]
                          for nombre in sorted(extensiones) for ruta in [args.ortofotos / nombre]},
-        "catastro_sha256": huella_archivo(EDIFICIOS),
+        "catastro_sha256": huella_catastro,
+        "catastro": ruta_registrada(EDIFICIOS),
+        "anio_catastro": anio_referencia(edificios),
         "municipios_sha256": huella_archivo(MUNICIPIOS),
         "indice_sha256": huella_archivo(INDICE),
         "codigo_sha256": huella_archivo(Path(__file__)),
+        "lectura_rgb_sha256": huella_archivo(Path(lectura_ortofotos.__file__)),
+        "arquitectura_sha256": huella_archivo(Path(unet.__file__)),
         "umbral": UMBRAL,
     }
     avance = None
@@ -753,7 +780,9 @@ def main() -> None:
     (SALIDA / "ejecucion.json").write_text(
         json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    reemplazar_carpeta(SALIDA, destino)
+    if destino.exists():
+        raise FileExistsError(destino)
+    SALIDA.rename(destino)
     if avance is not None:
         avance.unlink(missing_ok=True)
     print(f"Ejecución terminada: {destino}", flush=True)

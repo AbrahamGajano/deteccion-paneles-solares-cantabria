@@ -1,5 +1,6 @@
 """Arquitectura, entrada RGB y carga de pesos de la U-Net actual."""
 
+import hashlib
 import random
 from pathlib import Path
 
@@ -10,10 +11,25 @@ from PIL import Image
 from torch import nn
 from torch.utils.data import Dataset
 
+from paneles_solares.rutas import huella_archivo, ruta_registrada
+
 TAM_ENTRADA = 512
 UMBRAL = 0.5
 MEDIA_IMAGENET = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 DESVIACION_IMAGENET = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
+def huella_dataset(dataset, divisiones):
+    """Identifica los archivos y particiones que consume una ejecución de U-Net."""
+    huella = hashlib.sha256()
+    cantidades = {}
+    for split in divisiones:
+        imagenes = sorted((dataset / "images" / split).glob("*.png"))
+        cantidades[split] = len(imagenes)
+        for imagen in imagenes:
+            for ruta in (imagen, dataset / "masks" / split / imagen.name):
+                huella.update(f"{ruta.relative_to(dataset).as_posix()}\t{huella_archivo(ruta)}\n".encode())
+    return {"ruta": ruta_registrada(dataset), "sha256": huella.hexdigest(), "muestras": cantidades}
 
 
 def normalizar_rgb(imagen: np.ndarray) -> np.ndarray:

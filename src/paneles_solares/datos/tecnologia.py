@@ -23,10 +23,18 @@ MAGNITUDES_TEC = ["area_evidencia_previa_m2", "area_sin_fecha_inferida_m2",
 ]
 
 
+def anio_densidad(anio):
+    """Usa la referencia de mercado más reciente disponible hasta ese año."""
+    anteriores = [referencia for referencia in DENSIDADES_MERCADO if referencia <= anio]
+    if not anteriores:
+        raise ValueError(f"No hay densidad de mercado documentada para {anio}")
+    return max(anteriores)
+
+
 def ventanas_revisadas(manifiesto, anio, crs):
     """Valida y entrega cada recorte LabelMe y sus polígonos en la cuadrícula original."""
     filas = pd.read_csv(manifiesto)
-    if (not filas.anio.isin(CAMPANIAS_MANUALES).all() or filas.duplicated(["anio", "ventana"]).any() or
+    if (not pd.api.types.is_integer_dtype(filas.anio) or filas.duplicated(["anio", "ventana"]).any() or
             not pd.api.types.is_bool_dtype(filas.revision_completa)):
         raise ValueError("El manifiesto contiene campañas o ventanas manuales incompatibles")
     for fila in filas.loc[filas.anio.lt(anio)].itertuples(index=False):
@@ -71,13 +79,14 @@ def referencias_previas(manifiesto, anio, crs):
         "recortes_revisados": len(revisados),
         "campanias_positivas_previas": [a for a, _ in referencias["positivos"]],
         "degradacion_anual_ensayada": DEGRADACION, "densidades_mercado_kwp_m2": DENSIDADES_MERCADO,
+        "anio_densidad_contemporanea": anio_densidad(anio),
         "fuente_densidad": "JRC CETO 2022, JRC130720; CETO 2025, tabla 2",
         "fuente_degradacion": "Jordan et al., doi:10.1002/pip.2744",
         "perdidas_operativas_pct": 100 * (1 - .86 / RETENCION_MEDIA_PVGIS),
         "escenarios": {
             "persistencia_baja": "Parque de 2010 o posterior. Extremo con tecnología de 2010 y degradación de 0,9 % anual.",
             "persistencia_alta": "Con persistencia, tecnología del primer vuelo positivo. Sin evidencia, se permite hasta el año de campaña.",
-            "renovacion_alta": "Extremo de renovación integral y tecnología de la campaña.",
+            "renovacion_alta": "Renovación integral con la última densidad de mercado documentada hasta la campaña.",
         },
         "intervalo_estadistico": False,
     }
@@ -120,12 +129,13 @@ def fracciones_previas(piezas, referencias):
 
 def aplicar_tecnologia(tabla, anio, fracciones):
     """Extremos condicionales, sin asignar una fecha puntual a las zonas desconocidas."""
-    densidades = pd.Series({a: DENSIDADES_MERCADO[a] for a in fracciones}, dtype=float)
+    densidades = pd.Series({a: DENSIDADES_MERCADO[anio_densidad(a)] for a in fracciones}, dtype=float)
     retencion = pd.Series({a: (1 - DEGRADACION[0]) ** (anio - a) for a in fracciones}, dtype=float)
     previa = fracciones.sum(axis=1).clip(0, 1)
     area = tabla.area_modulos_estimada_m2
-    contemporanea = area * DENSIDADES_MERCADO[anio]
-    resto = (1 - previa) * DENSIDADES_MERCADO[anio]
+    densidad = DENSIDADES_MERCADO[anio_densidad(anio)]
+    contemporanea = area * densidad
+    resto = (1 - previa) * densidad
     tabla["area_evidencia_previa_m2"] = tabla.area_horizontal_m2 * previa
     tabla["area_sin_fecha_inferida_m2"] = tabla.area_horizontal_m2 * (1 - previa)
     for clase in ("revisada_previa", "ausencia_marcada"):

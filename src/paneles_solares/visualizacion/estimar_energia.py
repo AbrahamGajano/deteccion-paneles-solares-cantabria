@@ -163,7 +163,8 @@ def estimar(tabla, cache, solo_cache=False):
 
 
 def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salida,
-             inventario, lidar, procedencia_lidar, densidad, perdidas, clima, *, tecnologia=None):
+             inventario, lidar, procedencia_lidar, densidad, perdidas, clima, *,
+             tecnologia=None, servicio_ortofoto=None):
     resumen = agregados(tabla, municipios)
     saldo = tabla[magnitudes_salida(tabla)].sum().to_dict()
     saldo.update(
@@ -196,12 +197,13 @@ def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salid
         "inventario_sha256": huella_archivo(inventario), "inferencia": registro,
         "detalle_sha256": sello,
         "tecnologia": tecnologia,
+        "servicio_ortofoto": servicio_ortofoto,
         "lidar": ruta_registrada(lidar) if lidar is not None else None, "procedencia_lidar": procedencia_lidar,
         "densidad_kwp_por_m2_modulo": densidad, "perdidas_pct": perdidas,
         "geometria": {
             "metodo_sin_lidar": tabla.attrs["metodo_geometria"],
             "perfiles_cubiertas": tabla.attrs["perfiles_cubiertas"],
-            "criterio_cubierta": "Al menos el 50 % de la huella intersecta edificios CBT de la campaña.",
+            "criterio_cubierta": "Al menos el 50 % de la huella intersecta la cartografía de edificios de referencia.",
             "referencia_plana": "Se usa fuera de la distribución de cubiertas o cuando falta azimut para PVGIS.",
         },
         "modulos": "La huella detectada se interpreta como superficie ocupada por módulos. No se conoce el factor de llenado.",

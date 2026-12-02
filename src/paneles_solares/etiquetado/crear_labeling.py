@@ -19,9 +19,9 @@ from paneles_solares.geografia.ortofotos import leer_tesela
 from paneles_solares.modelos.unet import cargar_modelo, normalizar_rgb
 from paneles_solares.rutas import (
     INDICE_TESELAS,
-    PESOS_UNET,
     PESOS_YOLO,
     PNOA,
+    pesos_unet_activos,
 )
 
 # Deja a cero las categorías que no quieras utilizar.
@@ -33,7 +33,6 @@ CANTIDAD_SIN_DETECCION = 0
 
 # Los modelos solo se cargan si alguna categoría los necesita.
 MODELO_YOLO = PESOS_YOLO
-MODELO_UNET = PESOS_UNET
 
 CONFIANZA_MIN = 0.40
 CONFIANZA_MAX = 0.60
@@ -116,6 +115,10 @@ def cargar_candidatas(pendientes: pd.DataFrame) -> pd.DataFrame:
 
     completas = (indice["ancho"] == 512) & (indice["alto"] == 512)
     nuevas = ~indice["tile_id"].isin(usados)
+    if "anio" in indice:
+        ids_anteriores = (indice.tif.map(lambda nombre: Path(nombre).stem)
+                         + "_f" + indice.fila.astype(str) + "_c" + indice.columna.astype(str))
+        nuevas &= ~ids_anteriores.isin(usados)
 
     candidatas = indice[completas & nuevas].sample(
         frac=1,
@@ -200,7 +203,7 @@ def cargar_modelo_unet(cantidades: dict):
     import torch
 
     dispositivo = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-    modelo = cargar_modelo(MODELO_UNET, dispositivo)
+    modelo = cargar_modelo(pesos_unet_activos(), dispositivo)
 
     return modelo, dispositivo
 

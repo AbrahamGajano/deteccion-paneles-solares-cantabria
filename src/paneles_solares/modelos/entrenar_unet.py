@@ -1,5 +1,6 @@
 """Entrena una U-Net para segmentar paneles solares."""
 
+import argparse
 import random
 from pathlib import Path
 
@@ -9,11 +10,14 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from paneles_solares.modelos.unet import UMBRAL, DatasetPaneles, crear_modelo
+from paneles_solares.modelos.unet import UMBRAL, DatasetPaneles, crear_modelo, huella_dataset
 from paneles_solares.rutas import (
     DATASET_UNET,
-    PESOS_UNET,
+    carpeta_ejecucion,
+    guardar_json_atomico,
+    huella_archivo,
     ruta_proyecto,
+    ruta_registrada,
 )
 
 DATASET = DATASET_UNET
@@ -296,20 +300,33 @@ def fijar_semilla(semilla: int) -> None:
         torch.cuda.manual_seed_all(semilla)
 
 
-def entrenar() -> None:
+def entrenar(dataset=DATASET, pesos_iniciales=PESOS_INICIALES, salida=None) -> None:
     """Prepara y ejecuta el entrenamiento completo."""
 
     fijar_semilla(SEMILLA)
 
     dispositivo = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    cargador_train, cargador_val = crear_cargadores(DATASET)
+    cargador_train, cargador_val = crear_cargadores(dataset)
+    ficha_dataset = huella_dataset(dataset, ("train", "val"))
+    ficha = {
+        "arquitectura": "unet_resnet34", "dataset": ficha_dataset, "semilla": SEMILLA,
+        "pesos_iniciales": ruta_registrada(pesos_iniciales),
+        "pesos_iniciales_sha256": huella_archivo(pesos_iniciales),
+        "codigo_sha256": huella_archivo(Path(__file__)),
+        "parametros": {"epocas": EPOCHS, "paciencia": PACIENCIA, "batch": BATCH_SIZE,
+                       "learning_rate": LEARNING_RATE, "weight_decay": WEIGHT_DECAY, "umbral": UMBRAL},
+    }
+    salida = salida or carpeta_ejecucion(ruta_proyecto("runs/entrenamiento/unet_resnet34"))
+    salida.mkdir(parents=True, exist_ok=False)
+    guardar_json_atomico(salida / "entrenamiento.json", {**ficha, "estado": "en_curso"}, indent=2)
+    candidato = salida / "best.pt"
 
-    modelo = crear_modelo()
+    modelo = crear_modelo(preentrenado=False)
     modelo = modelo.to(dispositivo)
 
     pesos = torch.load(
-        PESOS_INICIALES,
+        pesos_iniciales,
         map_location=dispositivo,
         weights_only=True,
     )
@@ -383,12 +400,11 @@ def entrenar() -> None:
             mejor_dice = metricas_val["dice"]
             epocas_sin_mejora = 0
 
-            guardar_modelo(
-                modelo,
-                PESOS_UNET,
-            )
-
-            print(f"Mejor modelo guardado: {PESOS_UNET}")
+            temporal = salida / "best.part"
+            guardar_modelo(modelo, temporal)
+            temporal.replace(candidato)
+            ficha.update(mejor_epoca=epoca, metricas_validacion=metricas_val)
+            print(f"Mejor candidato guardado: {candidato}")
 
         else:
             epocas_sin_mejora += 1
@@ -400,8 +416,18 @@ def entrenar() -> None:
             )
             break
 
+    if huella_dataset(dataset, ("train", "val")) != ficha_dataset:
+        raise ValueError("El dataset cambió durante el entrenamiento")
+    guardar_json_atomico(salida / "entrenamiento.json", {
+        **ficha, "estado": "completo", "pesos_sha256": huella_archivo(candidato), "epocas_realizadas": epoca,
+    }, indent=2)
     print(f"Mejor Dice de validación: {mejor_dice:.4f}")
 
 
 if __name__ == "__main__":
-    entrenar()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=ruta_proyecto, default=DATASET)
+    parser.add_argument("--pesos-iniciales", type=ruta_proyecto, default=PESOS_INICIALES)
+    parser.add_argument("--salida", type=ruta_proyecto)
+    args = parser.parse_args()
+    entrenar(args.dataset, args.pesos_iniciales, args.salida)

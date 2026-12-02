@@ -10,7 +10,7 @@
 <main>
 <header>
 <h1>Fotovoltaica visible en Cantabria</h1>
-<nav class="anclas" aria-label="Secciones del panel"><a href="#visor">Campañas y totales</a><a href="#catalogo">Explorar registros</a><a href="#resultados">Resultados de 2023</a></nav>
+<nav class="anclas" aria-label="Secciones del panel"><a href="#visor">Campañas y totales</a><a href="#catalogo">Explorar registros</a><a href="#resultados" id="enlace-resultados">Resultados</a></nav>
 </header>
 <p id="estado-panel" role="status">Preparando los datos del visor…</p>
 <noscript>Activa JavaScript para consultar el mapa y los indicadores.</noscript>
@@ -27,7 +27,7 @@
 <label><input type="checkbox" id="ver-mascaras" checked> Máscaras</label>
 <label><input type="checkbox" id="ver-puntos" checked> Puntos</label>
 <label><input type="checkbox" id="ver-ventanas" checked> Recortes revisados</label>
-<label><input type="checkbox" id="ver-contexto" checked> Edificio y parcela de 2023</label>
+<label><input type="checkbox" id="ver-contexto" checked> <span id="nombre-contexto">Edificio y parcela</span></label>
 </div>
 <p id="alcance" role="status"></p>
 <div class="visor-cuadricula">
@@ -53,12 +53,12 @@
     <label>Buscar por ID o municipio<input type="search" id="buscar-registro"></label>
     <label id="filtro-observacion">Observación<select id="estado-registro"><option value="">Todas</option><option value="positiva">Paneles anotados</option><option value="ausente">Ausencia anotada</option></select></label>
     <label id="filtro-uso">Uso cartográfico<select id="uso-registro"><option value="">Todos</option><option value="sin-uso">Sin uso asociado</option></select></label>
-    <label id="filtro-comun"><input type="checkbox" id="solo-comunes"> Solo recortes revisados en 2014, 2017 y 2020</label>
+    <label id="filtro-comun"><input type="checkbox" id="solo-comunes"> Solo recortes revisados en todos los vuelos manuales</label>
   </div>
   <div id="desglose" class="nota"></div>
   <details id="comparacion-manual" hidden>
     <summary>Comparar observaciones en los mismos recortes</summary>
-    <label>Intervalo <select id="intervalo-manual"><option value="2014,2017">2014 → 2017</option><option value="2017,2020">2017 → 2020</option><option value="2014,2020">2014 → 2020</option></select></label>
+    <label>Intervalo <select id="intervalo-manual"></select></label>
     <div id="comparacion-observada" class="nota"></div>
 <p class="nota">Se cuentan recortes de la muestra revisados manualmente en ambos vuelos. El municipio, la búsqueda y el filtro de recortes comunes acotan la selección. Cada cifra describe un cambio de observación en esos lugares. Para atribuir un cambio físico, abre el recorte y compara las imágenes.</p>
   </details>
@@ -66,7 +66,7 @@
   <div class="paginacion"><span id="paginas" aria-live="polite"></span><div><button id="pagina-anterior" type="button">Anterior</button> <button id="pagina-siguiente" type="button">Siguiente</button></div></div>
 </section>
 <section id="resultados" aria-labelledby="titulo-resultados">
-<h2 id="titulo-resultados">Resultados regionales de 2023</h2>
+<h2 id="titulo-resultados">Resultados regionales</h2>
 <p id="campania"></p>
 <div id="totales" aria-label="Resumen regional"></div>
 <p id="hipotesis"></p>

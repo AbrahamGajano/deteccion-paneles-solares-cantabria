@@ -15,8 +15,9 @@ from paneles_solares.rutas import EDIFICIOS_CATASTRO, MUNICIPIOS_CANTABRIA, PNOA
 
 def contar_edificios(manifest: Path, edificios: gpd.GeoDataFrame) -> None:
     """Actualiza el recuento de edificios sin cambiar las muestras ni sus etiquetas."""
-    tabla = pd.read_csv(manifest, keep_default_na=False)
-    for nombre, grupo in tabla.groupby("tif"):
+    tabla = pd.read_csv(manifest, keep_default_na=False, dtype={"anio": str})
+    legado = tabla.get("anio", pd.Series("", index=tabla.index)).isin(("", "2023"))
+    for nombre, grupo in tabla.loc[legado & tabla.tif.ne("")].groupby("tif"):
         geometrias = []
         with rasterio.open(PNOA / nombre) as tif:
             for fila in grupo.itertuples():
@@ -35,7 +36,7 @@ def main():
         from paneles_solares.geografia.municipios import main as preparar_municipios
         preparar_municipios()
     edificios = gpd.read_file(EDIFICIOS_CATASTRO, layer="edificios")
-    preparar()
+    preparar(sustituir=True)
     for manifiesto in (MANIFEST, MANIFEST_LABELING):
         if manifiesto.exists():
             contar_edificios(manifiesto, edificios)

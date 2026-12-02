@@ -3,8 +3,12 @@
 import hashlib
 import json
 import shutil
-from tempfile import NamedTemporaryFile
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from uuid import uuid4
 
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -45,6 +49,36 @@ EVALUACION_UNET = ruta_proyecto("runs/evaluacion/unet_actual")
 EVALUACION_UNET_AFINADO = ruta_proyecto("runs/evaluacion/unet_resnet34_afinado")
 EVALUACION_DEEPLAB = ruta_proyecto("runs/evaluacion/deeplabv3plus_resnet50")
 INDICADORES_UNET = ruta_proyecto("runs/indicadores/unet_actual")
+
+
+def carpeta_ejecucion(base: Path, anio: int | None = None) -> Path:
+    """Propone una ruta nueva, agrupada por campaña cuando corresponde."""
+    identificador = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
+    return base / str(anio) / identificador if anio is not None else base / identificador
+
+
+@contextmanager
+def bloquear_ejecucion(destino: Path):
+    """Permite un único escritor por salida y libera el bloqueo si termina el proceso."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    control = destino.with_name(f".{destino.name}.lock")
+    with closing(sqlite3.connect(control, timeout=0)) as db:
+        try:
+            db.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as error:
+            raise RuntimeError(f"No se pudo bloquear la salida {destino}: {error}") from error
+        yield
+
+
+def pesos_unet_activos() -> Path:
+    """Resuelve el modelo promovido y conserva los pesos de referencia originales."""
+    ficha = PESOS_UNET.with_name("unet_activo.json")
+    if not ficha.exists():
+        return PESOS_UNET
+    huella = json.loads(ficha.read_text(encoding="utf-8"))["sha256"]
+    if len(huella) != 64 or any(c not in "0123456789abcdef" for c in huella):
+        raise ValueError(f"Huella de pesos inválida en {ficha}")
+    return PESOS_UNET.parent / "versiones" / f"{huella}.pt"
 
 
 def huella_archivo(ruta: Path) -> str:
