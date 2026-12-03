@@ -17,6 +17,7 @@ laspy[lazrs]>=2.5,<3
 
 # Etiquetado manual
 labelme>=7,<8
+natsort>=8,<9
 dash>=3,<5
 plotly>=6,<8
 

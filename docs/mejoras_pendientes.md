@@ -6,6 +6,7 @@
 - El publicador y la inferencia crean directorios por campaña y ejecución. El índice nuevo incluye el año en los identificadores. El GeoPackage, las series y el HTML publicados de 2023 se conservan.
 - LabelMe abre los PNG con los polígonos de U-Net y exige confirmar la revisión antes de incorporar las anotaciones. La selección prioriza evidencia independiente y discrepancias. Excluye zonas reservadas y permite una tanda pequeña de descartes del visor.
 - El piloto local de 2023 contiene 15 propuestas con evidencia de presencia y 5 de la cola de descartes en `data/labeling/lotes/2023/`. Están disponibles para revisión.
+- La cola local `revision-100` reúne 100 propuestas adicionales de 2023 con contornos simplificados. El perfil de LabelMe guarda los cambios automáticamente y `etiquetado.abrir_revision` reanuda en la primera imagen pendiente.
 - El lector compartido aplica el mismo RGB de 8 bits o la conversión declarada de 16 bits en la inferencia y en el preetiquetado. La U-Net recibe imágenes de 512 × 512 y el flujo conserva las coordenadas nativas.
 - El publicador acepta años nuevos. El visor obtiene el año de la publicación y usa un servicio cartográfico configurable. Los escenarios energéticos registran el año de referencia tecnológica empleado.
 - El README describe la verificación y el recálculo de la publicación de 2023. El generador de tablas puede producir los CSV del verificador sin ortofotos ni figuras. La release distribuye el GeoPackage y los archivos reutilizables con sus huellas.

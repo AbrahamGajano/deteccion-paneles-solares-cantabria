@@ -15,8 +15,8 @@ from PIL import Image
 from rasterio.features import shapes
 from rasterio.windows import Window
 from shapely import STRtree, get_parts, make_valid
-from shapely.geometry import box, shape
-from shapely.ops import triangulate
+from shapely.geometry import LineString, Polygon, box, shape
+from shapely.ops import split, triangulate
 
 from paneles_solares.datos.anotaciones import CLASE
 from paneles_solares.datos.coleccion import LABELING, MANIFEST, cargar_manifest, guardar_manifest, nueva_fila
@@ -90,16 +90,39 @@ def formas_labelme(mascara):
         for poligono in get_parts(make_valid(shape(geometria))):
             if poligono.geom_type != "Polygon":
                 continue
-            poligono = poligono.simplify(0.65, preserve_topology=True)
-            piezas = [poligono]
-            if poligono.interiors:
-                piezas = [p for triangulo in triangulate(poligono)
-                          for p in get_parts(triangulo.intersection(poligono)) if p.geom_type == "Polygon"]
             propuestas.extend({
                 "label": CLASE, "points": list(pieza.exterior.coords)[:-1],
                 "group_id": None, "shape_type": "polygon", "flags": {},
-            } for pieza in piezas)
+            } for pieza in separar_huecos(simplificar_contorno(poligono)))
     return propuestas
+
+
+def simplificar_contorno(poligono):
+    """Reduce los puntos editables conservando al menos el 95 % de IoU con la máscara."""
+    for tolerancia in (2.5, 1.5, 0.65):
+        candidato = poligono.simplify(tolerancia, preserve_topology=True)
+        comun = candidato.intersection(poligono).area
+        if comun >= 0.95 * (poligono.area + candidato.area - comun):
+            return candidato
+    return poligono
+
+
+def separar_huecos(poligono):
+    """Representa los huecos con cortes, ya que cada polígono LabelMe tiene un solo anillo."""
+    pendientes = [poligono]
+    while pendientes:
+        pieza = pendientes.pop()
+        if not pieza.interiors:
+            yield pieza
+            continue
+        xmin, _, xmax, _ = pieza.bounds
+        y = Polygon(pieza.interiors[0]).representative_point().y
+        partes = list(get_parts(split(pieza, LineString(((xmin - 1, y), (xmax + 1, y))))))
+        if len(partes) > 1:
+            pendientes.extend(reversed(partes))
+        else:
+            for triangulo in triangulate(pieza):
+                yield from (p for p in get_parts(triangulo.intersection(pieza)) if p.geom_type == "Polygon")
 
 
 def muestras_del_indice(args):
@@ -226,6 +249,7 @@ def preparar_lote(args):
                                  args.detecciones, args.seleccion, args.metadatos_ortofoto) if ruta and ruta.is_file()]
     guardar_json_atomico(salida / "lote.json", {
         "anio": args.anio, "pesos": ruta_registrada(pesos), "modelo_sha256": huella, "umbral": UMBRAL,
+        "simplificacion_iou_minimo": 0.95,
         "fuentes": {ruta_registrada(ruta): huella_archivo(ruta) for ruta in fuentes},
         "candidatas": len(filas), "inferidas": procesadas, "propuestas": len(muestras), "descartes": descartes,
     }, indent=2)

@@ -72,17 +72,20 @@ El generador escribe la sensibilidad y las tablas numéricas `densidad_municipal
 
 ## Etiquetado y validación
 
-Empieza por lotes de 15 a 30 imágenes. Prioriza discrepancias conocidas, instalaciones omitidas con evidencia independiente y detecciones de geometría dudosa. Prepara tandas pequeñas de descartes del visor para confirmar si contienen falsos positivos recuperables. Una presencia anotada en el visor se refiere a un emplazamiento y orienta la búsqueda en la tesela completa.
+Prioriza discrepancias conocidas, instalaciones omitidas con evidencia independiente y detecciones de geometría dudosa. Puedes preparar una cola de 100 imágenes y recorrerla en varias sesiones. Prepara tandas pequeñas de descartes del visor para confirmar si contienen falsos positivos recuperables. Una presencia anotada en el visor se refiere a un emplazamiento y orienta la búsqueda en la tesela completa.
 
 ~~~powershell
 $python = ".\.venv\Scripts\python.exe"
-$lote = "data/labeling/lotes/2023/positivo-piloto"
-& $python -m paneles_solares.etiquetado.preetiquetar --visor data/datasets/seguimiento/seguimiento.sqlite --salida $lote --limite 20
-& .\.venv\Scripts\labelme.exe "$lote/images" --labels panel_solar --flags revisada,dudosa,descartar
-& $python -m paneles_solares.etiquetado.incorporar_labeling --lote $lote
+$lote = "data/labeling/lotes/2023/revision-100"
+& $python -m paneles_solares.etiquetado.preetiquetar --visor data/datasets/seguimiento/seguimiento.sqlite --salida $lote --limite 100 --max-candidatas 160
+& $python -m paneles_solares.etiquetado.abrir_revision $lote
 ~~~
 
-LabelMe abre cada PNG y su JSON asociado. Revisa toda la imagen. Puedes conservar los polígonos, mover vértices, borrar falsos positivos o dibujar instalaciones omitidas con la clase `panel_solar`. Marca `revisada` y guarda, incluso si aceptas la propuesta tal cual o la imagen queda sin polígonos. Si el recorte es dudoso o inutilizable, activa también `dudosa` o `descartar` para excluirlo del entrenamiento. Abre otra carpeta de lote para cada ronda.
+Ejecuta solo `abrir_revision` para continuar una cola existente. LabelMe abre la primera imagen pendiente con el resto del lote disponible. El perfil reduce el tamaño de los puntos y guarda automáticamente las ediciones y las marcas. Pulsa **D** para avanzar, **A** para retroceder y **T** para alternar entre la ortofoto y los contornos.
+
+Revisa toda la imagen y marca `revisada` antes de pasar a la siguiente. Conserva los polígonos correctos. Para un retoque, pulsa **Ctrl+J** y arrastra el vértice. Si el contorno entero está mal, selecciónalo, pulsa **Supr** y dibuja uno nuevo con **Ctrl+N** y la clase `panel_solar`. Haz doble clic para cerrar el nuevo polígono. Si eliminas el último falso positivo, marca `revisada` con la imagen vacía. Si el recorte es dudoso o inutilizable, activa también `dudosa` o `descartar`.
+
+Las propuestas simplifican los contornos conservando al menos un 95 % de IoU con los polígonos de la máscara antes de simplificar. Cuando termines una tanda, cierra LabelMe e incorpora las revisadas con `python -m paneles_solares.etiquetado.incorporar_labeling --lote RUTA_LOTE`.
 
 El exportador del visor reutiliza los PNG de `seguimiento/images/AAAA/` y las observaciones de `seguimiento.sqlite`. Excluye las ventanas con revisión LabelMe completa y las que pisan zonas de validación o test, incluso entre campañas. Se necesitan los TIFF de referencia para georreferenciar las reservas antiguas. Si están en otra ruta, usa `--ortofotos-reservas`. Usa `--solo-descartes --cupo-descartes 5` para una ronda específica. Para datos nuevos usa `--indice` con `--detecciones` o una `--seleccion` CSV de columnas `tile_id,evidencia`. En el CSV, los valores `discrepancia`, `presencia` y `descarte` permiten incluir zonas donde U-Net no marcó polígonos. `--max-candidatas` acota el trabajo de inferencia del lote.
 

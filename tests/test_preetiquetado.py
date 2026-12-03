@@ -15,6 +15,7 @@ from shapely.geometry import Polygon
 
 from paneles_solares.datos.coleccion import cargar_manifest, guardar_manifest, nueva_fila
 from paneles_solares.datos.decidir_dataset import decidir_dataset
+from paneles_solares.etiquetado.abrir_revision import primera_pendiente
 from paneles_solares.etiquetado.incorporar_labeling import incorporar
 from paneles_solares.etiquetado.preetiquetar import formas_labelme, ventanas_reservadas
 from paneles_solares.geografia.ortofotos import id_tesela, leer_tesela, rejilla_tesela, validar_anio_indice
@@ -73,4 +74,26 @@ class Preetiquetado(unittest.TestCase):
         mascara = np.ones((5, 6), dtype=bool)
         mascara[1:4, 1:4] = False
         poligonos = [Polygon(forma["points"]) for forma in formas_labelme(mascara)]
+        self.assertEqual(len(poligonos), 2)
         self.assertAlmostEqual(unary_union(poligonos).area, mascara.sum())
+
+    def test_simplifica_un_borde_escalonado_sin_perder_la_huella(self):
+        mascara = np.zeros((50, 50), dtype=bool)
+        mascara[5:45, 5:45] = True
+        mascara[4, 5:45:2] = True
+        propuesta, = formas_labelme(mascara)
+        poligono = Polygon(propuesta["points"])
+        pixeles = [Polygon([(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)])
+                   for y, x in zip(*np.nonzero(mascara))]
+        original = unary_union(pixeles)
+        self.assertLessEqual(len(propuesta["points"]), 8)
+        self.assertGreaterEqual(original.intersection(poligono).area / original.union(poligono).area, .95)
+
+    def test_reanuda_en_orden_natural_y_salta_las_revisadas(self):
+        with TemporaryDirectory() as temporal:
+            carpeta = Path(temporal)
+            for orden, revisada in ((1, True), (2, False), (10, False)):
+                png = carpeta / f"tesela_{orden}.png"
+                png.touch()
+                png.with_suffix(".json").write_text(json.dumps({"flags": {"revisada": revisada}}), encoding="utf-8")
+            self.assertEqual(primera_pendiente(carpeta).name, "tesela_2.png")
