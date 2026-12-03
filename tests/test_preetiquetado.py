@@ -10,14 +10,16 @@ import pandas as pd
 import rasterio
 from PIL import Image
 from rasterio.transform import from_origin
-from shapely import unary_union
-from shapely.geometry import Polygon
+from shapely import STRtree, unary_union
+from shapely.geometry import Polygon, box
 
 from paneles_solares.datos.coleccion import cargar_manifest, guardar_manifest, nueva_fila
 from paneles_solares.datos.decidir_dataset import decidir_dataset
 from paneles_solares.etiquetado.abrir_revision import primera_pendiente
 from paneles_solares.etiquetado.incorporar_labeling import incorporar
-from paneles_solares.etiquetado.preetiquetar import formas_labelme, ventanas_reservadas
+from paneles_solares.etiquetado.preetiquetar import (
+    formas_labelme, recortes_georreferenciados, ventanas_disponibles, ventanas_reservadas,
+)
 from paneles_solares.geografia.ortofotos import id_tesela, leer_tesela, rejilla_tesela, validar_anio_indice
 
 
@@ -97,3 +99,22 @@ class Preetiquetado(unittest.TestCase):
                 png.touch()
                 png.with_suffix(".json").write_text(json.dumps({"flags": {"revisada": revisada}}), encoding="utf-8")
             self.assertEqual(primera_pendiente(carpeta).name, "tesela_2.png")
+
+    def test_descarta_solapes_con_otro_identificador_y_permite_tocar_por_el_borde(self):
+        anterior = pd.DataFrame([{
+            "tile_id": "tesela_antigua", "crs": "EPSG:25830",
+            "xmin": 0, "ymin": 0, "xmax": 8, "ymax": 8,
+        }])
+        with TemporaryDirectory() as temporal:
+            carpeta = Path(temporal)
+            ocupadas = STRtree(recortes_georreferenciados(anterior, carpeta))
+            reservadas = STRtree([box(30, 0, 38, 8)])
+            candidatas = [
+                {"ventana": "solapada", "xmin": 6, "ymin": 0, "xmax": 14, "ymax": 8},
+                {"ventana": "borde", "xmin": 8, "ymin": 0, "xmax": 16, "ymax": 8},
+                {"ventana": "sin_png", "xmin": 16, "ymin": 0, "xmax": 24, "ymax": 8},
+                {"ventana": "reserva", "xmin": 26, "ymin": 0, "xmax": 34, "ymax": 8},
+            ]
+            for nombre in ("solapada", "borde", "reserva"):
+                (carpeta / f"{nombre}.png").touch()
+            self.assertEqual(list(ventanas_disponibles(candidatas, carpeta, ocupadas, reservadas)), [candidatas[1]])
