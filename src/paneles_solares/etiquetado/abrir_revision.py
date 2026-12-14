@@ -2,12 +2,12 @@
 
 import argparse
 import json
-import subprocess
 import sys
 
 from natsort import natsorted, os_sorted
 
-from paneles_solares.rutas import RAIZ, ruta_proyecto
+from paneles_solares.etiquetado.guardado_labelme import ArchivosLabelMe
+from paneles_solares.rutas import RAIZ, bloquear_ejecucion, ruta_proyecto
 
 
 def primera_pendiente(carpeta):
@@ -33,9 +33,18 @@ def main():
     carpeta = args.lote / "images"
     if not (args.lote / "lote.json").is_file() or not any(carpeta.glob("*.png")):
         parser.error(f"No hay imágenes en un lote completo en {args.lote}")
-    entrada = primera_pendiente(carpeta) or carpeta
-    config = RAIZ / "docs" / "labelme_revision.yaml"
-    return subprocess.call([sys.executable, "-m", "labelme", str(entrada), "--config", str(config)])
+
+    from labelme import _label_file
+    from labelme.__main__ import main as abrir_labelme
+
+    with bloquear_ejecucion(args.lote / "labelme"):
+        archivos = ArchivosLabelMe(carpeta)
+        archivos.recuperar()
+        _label_file.os = archivos
+        entrada = primera_pendiente(carpeta) or carpeta
+        config = RAIZ / "docs" / "labelme_revision.yaml"
+        sys.argv = ["labelme", str(entrada), "--config", str(config)]
+        return abrir_labelme()
 
 
 if __name__ == "__main__":

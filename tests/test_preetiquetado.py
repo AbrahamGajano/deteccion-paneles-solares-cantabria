@@ -4,6 +4,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ from shapely.geometry import Polygon, box
 from paneles_solares.datos.coleccion import cargar_manifest, guardar_manifest, nueva_fila
 from paneles_solares.datos.decidir_dataset import decidir_dataset
 from paneles_solares.etiquetado.abrir_revision import primera_pendiente
+from paneles_solares.etiquetado.guardado_labelme import ArchivosLabelMe
 from paneles_solares.etiquetado.incorporar_labeling import incorporar
 from paneles_solares.etiquetado.preetiquetar import (
     formas_labelme, recortes_georreferenciados, ventanas_disponibles, ventanas_reservadas,
@@ -118,3 +120,32 @@ class Preetiquetado(unittest.TestCase):
             for nombre in ("solapada", "borde", "reserva"):
                 (carpeta / f"{nombre}.png").touch()
             self.assertEqual(list(ventanas_disponibles(candidatas, carpeta, ocupadas, reservadas)), [candidatas[1]])
+
+    def test_recupera_el_guardado_de_labelme_si_falla_el_reemplazo_de_windows(self):
+        with TemporaryDirectory() as temporal:
+            imagenes = Path(temporal) / "images"
+            imagenes.mkdir()
+            destino = imagenes / "tesela.json"
+            temporal_labelme = imagenes / "tesela.json.tmp"
+            anterior = b'{"flags":{"revisada":false},"shapes":[]}'
+            actualizado = b'{"flags":{"revisada":true},"shapes":[]}'
+            destino.write_bytes(anterior)
+            temporal_labelme.write_bytes(actualizado)
+            error = FileNotFoundError("Windows no pudo reemplazar el archivo")
+            error.winerror = 3
+            archivos = ArchivosLabelMe(imagenes)
+
+            with patch("os.replace", side_effect=error), patch.object(
+                archivos, "_aplicar", side_effect=OSError("interrupción"),
+            ):
+                with self.assertRaises(OSError):
+                    archivos.replace(temporal_labelme, destino)
+            self.assertEqual(destino.read_bytes(), anterior)
+
+            destino.write_bytes(b'{"flags":')
+            ArchivosLabelMe(imagenes).recuperar()
+            self.assertEqual(destino.read_bytes(), actualizado)
+
+            with patch("os.replace", side_effect=error):
+                with self.assertRaises(FileNotFoundError):
+                    archivos.replace(temporal_labelme, Path(temporal) / destino.name)
