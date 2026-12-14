@@ -1,20 +1,17 @@
-# Mejoras del repositorio
+# Estado del proyecto
 
-## Implementado
+## Revisión manual de 2023
 
-- Los entrenamientos locales guardan candidatos y fichas por ejecución. La prueba sobre el test existente y la promoción explícita permiten elegir el modelo activo. Los pesos originales se conservan en su ruta histórica.
-- El publicador y la inferencia crean directorios por campaña y ejecución. El índice nuevo incluye el año en los identificadores. El GeoPackage, las series y el HTML publicados de 2023 se conservan.
-- LabelMe abre los PNG con los polígonos de U-Net y exige confirmar la revisión antes de incorporar las anotaciones. La selección prioriza evidencia independiente y discrepancias. Excluye zonas reservadas y permite una tanda pequeña de descartes del visor.
-- El piloto local de 2023 contiene 15 propuestas con evidencia de presencia y 5 de la cola de descartes en `data/labeling/lotes/2023/`. Están disponibles para revisión.
-- La cola local `revision-100` reúne 100 propuestas adicionales de 2023 con contornos simplificados. El perfil de LabelMe guarda los cambios automáticamente y `etiquetado.abrir_revision` reanuda en la primera imagen pendiente.
-- El lector compartido aplica el mismo RGB de 8 bits o la conversión declarada de 16 bits en la inferencia y en el preetiquetado. La U-Net recibe imágenes de 512 × 512 y el flujo conserva las coordenadas nativas.
-- El publicador acepta años nuevos. El visor obtiene el año de la publicación y usa un servicio cartográfico configurable. Los escenarios energéticos registran el año de referencia tecnológica empleado.
-- El README describe la verificación y el recálculo de la publicación de 2023. El generador de tablas puede producir los CSV del verificador sin ortofotos ni figuras. La release distribuye el GeoPackage y los archivos reutilizables con sus huellas.
+La campaña vigente incorpora 12.198 recortes confirmados, incluidos 10.167 con ausencia de paneles. La edición manual se aplica por coordenadas antes de recalcular el LiDAR, la potencia y la producción. El visor identifica el origen de las huellas.
 
-## Pendiente
+Al cerrar cada lote, registra cuántos recortes se han revisado, cuántos se incorporan al conjunto de datos y cuáles se descartan. Conserva el motivo de los descartes y las anotaciones vacías confirmadas. La documentación de un nuevo inventario deberá identificar la versión de sus huellas y las entradas que se usaron para recalcular sus tablas, figuras y estimaciones.
 
-- Comprobar la resolución nativa, el rango RGB, las fechas de adquisición y el servicio cartográfico cuando se publique la ortofoto de 2026. La preparación se ha realizado con datos sintéticos y entradas existentes.
-- Completar la revisión manual de los lotes y localizar las listas exactas de las 2.174 teselas pendientes y las 59 revisiones descartadas citadas en el diagnóstico. La consulta disponible para 2023 devuelve 2.416 ventanas con presencia y 242 de descarte antes de aplicar las reservas y el pool. Los descartes agrupan varios estados del visor.
-- Completar el vínculo entre los pesos históricos y el dataset concreto usado al entrenar cada versión cuando se recuperen esos metadatos. Los nuevos entrenamientos y evaluaciones guardan la huella de las divisiones que consumen.
+- Para nuevas tandas, consulta los manifiestos de los lotes. La revisión se ha concentrado en recortes seleccionados y todavía falta una validación independiente sobre una muestra distribuida por el territorio.
+- Si se entrena un nuevo candidato, la comparación debe conservar la evaluación de referencia y distinguir las teselas de entrenamiento de las que se reservan para medir el rendimiento final. Las evaluaciones y el entrenamiento actuales guardan la huella de las particiones usadas.
+- Queda por documentar la versión exacta del conjunto de entrenamiento del último modelo de Kaggle. Su huella y la versión del test se conservan en la ficha de evaluación.
 
-[Guía de campañas y LabelMe](guia.md) · [Artefactos y reproducibilidad](artefactos.md)
+## Incorporación de otro vuelo
+
+El flujo admite ejecuciones independientes por año, lectura RGB de 8 bits o conversión declarada de 16 bits y un servicio de ortofoto configurable. Para usar la ortofoto de 2026 hay que confirmar su resolución, rango RGB, fechas de adquisición y servicio cartográfico al disponer del producto. Si se aporta LiDAR, sus ajustes deben estar ligados al año y al inventario nuevos.
+
+[Procedimiento de revisión y publicación](guia.md) · [Artefactos y reproducibilidad](artefactos.md)

@@ -5,280 +5,252 @@
 \usepackage[spanish,es-tabla]{babel}
 \usepackage[a4paper,margin=2.1cm]{geometry}
 \usepackage{array,booktabs,float,graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
 \usepackage[hidelinks]{hyperref}
 
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.5em}
-\setlength{\textfloatsep}{12pt plus 3pt minus 2pt}
-\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\parskip}{0.46em}
 \setlength{\intextsep}{10pt plus 2pt minus 2pt}
 \urlstyle{same}
 \raggedbottom
 
+\newcommand{\grafico}[3][.94]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=#1\linewidth]{figuras/#2.png}
+    \caption{#3}
+  \end{figure}%
+}
+
 \begin{document}
+\input{resultados_2023.tex}
 \begin{center}
 {\LARGE Fotovoltaica visible en Cantabria\par}
 \smallskip
-{\large Resultados y aplicaciones\par}
+{\large Análisis de resultados\par}
 \medskip
-{\small Noviembre de 2026}
+{\small Diciembre de 2026}
 \end{center}
 
+\section{Superficie detectada en 2023}
 
-\input{resultados_2023.tex}
-
-\section{Qué se detectó en 2023}
+El inventario revisado de 2023 delimita \textbf{\AreaHorizontal{} m\(^2\) de huella fotovoltaica horizontal}. Es el área que ocupan las máscaras vistas en planta. La inclinación estimada lleva la superficie de los módulos a \AreaModulos{} m\(^2\), que es la que se usa para calcular potencia y energía.
 
 \begin{center}
 \begin{tabular}{lr}
 \toprule
-\textbf{Magnitud regional de 2023} & \textbf{Resultado} \\
+Magnitud en la zona procesada & Resultado \\
 \midrule
 Terreno procesado & \CoberturaRegional{} km\(^2\) \\
-Componentes U-Net & \Componentes \\
-Huella horizontal total & \textbf{\AreaHorizontalHa{} ha} \\
-Área de módulos estimada sobre sus planos & \textbf{\AreaModulosHa{} ha} \\
-Potencia nominal DC a 200 Wp/m\(^2\) & \textbf{\PotenciaComun{} MWp} \\
-Energía anual con climatología 2005--2023 & \textbf{\EnergiaClima{} GWh/año} \\
-Energía con meteorología de 2023 & \textbf{\EnergiaMeteo{} GWh} \\
+Componentes del inventario & \Componentes \\
+Potencia nominal DC estimada a 200 Wp/m\(^2\) & \textbf{\PotenciaComun{} MWp} \\
+Energía simulada con meteorología de 2023 & \textbf{\EnergiaMeteo{} GWh} \\
+Energía anual con climatología 2005--2023 & \EnergiaClima{} GWh/año \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-La huella horizontal es la unión de las máscaras en planta. Una instalación puede abarcar varios componentes. El área inclinada incorpora la geometría de los módulos. La potencia nominal y la energía potencial se estiman para esas mismas huellas con PVGIS y los supuestos de las secciones siguientes.
+Un componente es una pieza de la máscara. Una instalación puede reunir varios componentes. Los MWp expresan la potencia nominal en corriente continua. La energía se simula con PVGIS manteniendo el parque visible fijo durante todo el periodo meteorológico.
 
-Los vuelos de 2014, 2017 y 2020 sirven para examinar lugares concretos. Sus totales se presentan en la sección~\ref{sec:vuelos}. El visor \path{docs/panel_indicadores.html} permite cambiar de ortofoto conservando el encuadre. La sección~\ref{sec:datos} localiza los archivos con los resultados y las cifras de las figuras.
+\grafico[.93]{mapa_deteccion_regional_2023}{Superficie horizontal detectada en 2023, en hectáreas por municipio. Una hectárea equivale a 10\,000 m\(^2\). Elaborado con la ortofoto PNOA de 2023 y los límites municipales.}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.83\linewidth]{figuras/mapa_deteccion_regional_2023.png}
-\caption{Superficie horizontal detectada en cada municipio de la zona procesada. El color representa hectáreas absolutas. Santander, Camargo y Medio Cudeyo destacan en este reparto. Fuente: ortofoto PNOA de 2023 y límites municipales.}
-\end{figure}
+\ifdefined\RecortesRevisionActual
+\clearpage
+\section{Qué cambió con la revisión de 2023}
+
+La nueva U-Net generó \HuellasAutomaticasActual{} huellas. Se revisaron \RecortesRevisionActual{} recortes que cubren \CoberturaRevisionActual{} km\(^2\), incluidos \RecortesVaciosActual{} con ausencia confirmada. Dentro de esos recortes se aplicó el dibujo manual. Las predicciones se mantuvieron en el resto del territorio, incluida la parte exterior de las huellas que cruzan el borde de un recorte.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Versión de las huellas & Superficie horizontal (m\(^2\)) \\
+\midrule
+U-Net regional de v0.1.0 & 272\,849 \\
+U-Net de diciembre, pasada automática & \AreaAutomaticaActual \\
+Inventario final con revisión manual & \textbf{\AreaHorizontal} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\grafico[.98]{revision_manual_2023}{Dos recortes de la misma ortofoto PNOA de 2023. Las máscaras automáticas se muestran en ámbar y la edición manual en azul. En la primera fila se retiró una falsa detección sobre una cubierta. En la segunda se recuperaron contornos de paneles.}
+
+Las huellas manuales aportan \AreaManualActual{} m\(^2\), el \AreaManualActualPct\,\% de la superficie final. Los recortes se eligieron para revisión, por lo que su aporte describe esta selección. En el test de 988 teselas, el Dice de la predicción automática subió de 0,856 a 0,878. La exactitud del inventario completo requeriría una muestra independiente distribuida por el territorio.
+\fi
 
 \clearpage
-\section{Dónde se concentra la superficie detectada}
+\section{Dónde se concentra la superficie}
 
-El mapa de hectáreas responde a cuánto se detectó en cada municipio. La coropleta de densidad permite comparar la concentración sobre el terreno estudiado. Cada valor divide los m\(^2\) de huella horizontal entre los km\(^2\) procesados dentro de ese municipio. El porcentaje de cobertura indica cuánto representa ese terreno dentro del municipio completo.
+\MunicipiosMayorArea{} reúnen el \textbf{\MunicipiosMayorAreaPct\,\%} de la huella detectada. El resto se reparte entre municipios con superficies muy distintas. Las barras ordenan los mayores valores que aparecen en el mapa regional.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.91\linewidth]{figuras/mapa_densidad_municipal_2023.png}
-\caption{Densidad de huellas en la superficie procesada. La intensidad del color representa intervalos de anchura desigual. En el panel, selecciona «Densidad por km\(^2\) procesado» y señala un municipio para consultar su densidad y su cobertura.}
-\end{figure}
+\grafico{superficie_municipios_2023}{Los ocho municipios con mayor superficie horizontal detectada. La longitud de la barra representa los metros cuadrados dentro de cada límite municipal.}
 
-\MunicipioDenso{} encabeza la densidad con \ValorMunicipioDenso{} m\(^2\) de huella por km\(^2\) procesado. Santander encabeza el área detectada absoluta. El cociente describe la concentración en la zona estudiada. Por ejemplo, 100 m\(^2\) por km\(^2\) equivalen a un 0,01\% de esa superficie de terreno.
+Al dividir el área detectada por los km\(^2\) de terreno procesado, \MunicipioDenso{} queda primero, con \ValorMunicipioDenso{} m\(^2\) por km\(^2\). Un municipio pequeño puede concentrar muchas huellas en poco terreno. Para interpretar esa concentración en cualquier municipio conviene consultar qué parte de su término quedó cubierta. El visor muestra ese porcentaje junto a la densidad.
+
+\grafico[.91]{mapa_densidad_municipal_2023}{Densidad de huella fotovoltaica por km\(^2\) procesado en 2023. Los intervalos tienen distinta amplitud. Las zonas sin cobertura se distinguen en la leyenda.}
 
 \clearpage
-\section{Cuánta superficie hay sobre los planos de los módulos}
+\section{De la huella en planta a la superficie de los módulos}
 
-La corrección geométrica lleva la superficie de \textbf{\AreaHorizontalHa{} ha horizontales a \AreaModulosHa{} ha sobre los planos}. La tabla indica qué datos y supuestos intervienen en esa transformación. Los totales se obtienen antes de redondear cada fila.
+Un mismo módulo ocupa menos superficie visto desde arriba cuanto más inclinado está. Se estima su área en el plano utilizando la inclinación allí donde hay evidencia suficiente y aplicando una geometría de referencia en los demás casos. En conjunto, la corrección añade \AumentoArea{} m\(^2\), un \AumentoAreaPct\,\% sobre la huella horizontal.
+
+\grafico{origen_geometria_2023}{A la izquierda, proyección de un módulo inclinado. A la derecha, reparto de la huella horizontal total según la geometría que se aplicó a cada porción.}
+
+La inclinación se obtuvo de ajustes LiDAR aceptados para el \textbf{\LidarPct\,\%} de la superficie horizontal. En el resto, se usó la distribución de cubiertas con ajuste aceptado cuando había soporte cartográfico, o una referencia plana. En las porciones con referencia plana, el área conserva su valor horizontal.
+
+\subsection*{Qué orientaciones se pudieron estimar}
+
+Se obtuvo una orientación a partir del LiDAR para el \AzimutPct\,\% de la superficie horizontal. Entre los casos con rumbo asignado, el sector \SectorMayor{} reúne la mayor área inclinada, con \AreaSectorMayor{} m\(^2\). En módulos casi horizontales, cambios pequeños en el ajuste pueden cambiar mucho el rumbo estimado. Esos casos se mantienen en el grupo sin azimut.
+
+\grafico{orientacion_lidar_2023}{Área inclinada por sector geográfico, solo para componentes con un ajuste LiDAR aceptado. Cada sector abarca \(45^\circ\). El azimut es el rumbo hacia el que mira el plano.}
+
+\clearpage
+\section{Producción estimada mes a mes}
+
+Las dos series usan las mismas huellas de 2023, una densidad nominal de 200 Wp/m\(^2\) y pérdidas de sistema del 14\,\%. En las barras se aplica la meteorología de 2023. La línea indica lo que produciría ese mismo parque en un mes medio del periodo 2005--2023, según PVGIS SARAH3.
+
+\grafico{produccion_mensual_2023}{Energía mensual estimada en la zona procesada. Las etiquetas sobre las barras indican los GWh simulados con la meteorología de 2023.}
 
 \begin{table}[H]
-\centering
-\begin{tabular}{lrr}
+\centering\small
+\caption{Energía mensual en GWh, redondeada a dos decimales. Los totales se calculan antes de redondear.}
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{l*{12}{r}}
 \toprule
-Geometría aplicada & Área horizontal (ha) & Área inclinada (ha) \\
+Meteorología & Ene & Feb & Mar & Abr & May & Jun & Jul & Ago & Sep & Oct & Nov & Dic \\
 \midrule
-Inclinación aceptada a partir de LiDAR & \HorizontalLidar & \InclinadaLidar \\
-Distribución de las cubiertas observadas & \HorizontalCubiertas & \InclinadaCubiertas \\
-Referencia plana & \HorizontalPlana & \InclinadaPlana \\
-\midrule
-\textbf{Total} & \textbf{\AreaHorizontalHa} & \textbf{\AreaModulosHa} \\
+2023 & \FilaMeteo \\
+2005--2023 & \FilaClima \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.86\linewidth]{figuras/area_inclinada_2023.png}
-\caption{Histograma del área inclinada de todo el inventario de 2023, por intervalos de \(5^\circ\). Cada barra suma superficie de módulos. El gris incluye la referencia de \(0^\circ\) y el verde, la parte repartida según la distribución de cubiertas.}
-\end{figure}
-
-\subsection{Qué direcciones se pudieron estimar con LiDAR}
-Se aceptó la inclinación para \ComponentesLidar{} componentes (\LidarPct\% del área horizontal). La orientación se pudo asignar a \ComponentesAzimut{} (\AzimutPct\% del área). Dentro de la parte orientada, el sector \SectorMayor{} concentra más superficie inclinada, con \AreaSectorMayor{} ha. Las cubiertas casi horizontales pueden conservar una inclinación aceptada y carecer de un rumbo estable.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=.84\linewidth]{figuras/orientacion_lidar_2023.png}
-\caption{Área inclinada de los componentes con inclinación aceptada por LiDAR. Los sectores geográficos tienen \(45^\circ\) de anchura. La columna gris conserva los casos sin azimut. Los ángulos imputados quedan en el histograma anterior.}
-\end{figure}
+De abril a septiembre se concentra el \textbf{\SemestreMeteo\,\%} de la energía simulada con meteorología de 2023 y el \SemestreClima\,\% con el clima de referencia. Los días más largos ofrecen más horas en las que los módulos pueden producir. Dentro de ese tramo, el máximo cambia. Con la meteorología de 2023 cae en \MesPicoMeteo{} (\EnergiaPicoMeteo{} GWh). Para la climatología cae en \MesPicoClima{} (\EnergiaPicoClima{} GWh). Esa diferencia se aprecia aunque los totales anuales estén separados por unos \BrechaAnual{} GWh.
 
 \clearpage
-\section{Cuánta energía podrían producir esas huellas}
+\section{A qué horas se concentra la potencia}
 
-\textbf{Campaña de inventario y año meteorológico.} Las únicas estimaciones regionales de potencia y energía de la publicación usan el inventario de 2023. Los vuelos de 2014, 2017 y 2020 contienen anotaciones de recortes manuales. El periodo 2005--2023 de PVGIS describe el clima de referencia aplicado al mismo inventario de 2023.
+El gráfico superior resume las 8\,760 horas simuladas de 2023. Cada casilla muestra la potencia media de esa hora entre todos los días del mes. El ancho de la franja de producción cambia a lo largo del año y la mayor potencia media se concentra alrededor del mediodía.
 
-\begin{table}[H]
-\centering
-\caption{Escenarios para el mismo parque visible de 2023.}
-\begin{tabular}{lrrrr}
-\toprule
- & \multicolumn{1}{c}{Ref.} & \multicolumn{2}{c}{Persistencia} & Renovación\\
-Magnitud & 200 Wp/m\(^2\) & Baja & Alta & integral\\
-\midrule
-Nominal DC (MWp) & \PotenciaComun & \NominalBaja & \NominalAlta & \NominalRenovacion \\
-Equivalente DC (MW) & --- & \EfectivaBaja & \EfectivaAlta & \EfectivaRenovacion \\
-Climatología (GWh/año) & \EnergiaClima & \ClimaBaja & \ClimaAlta & \ClimaRenovacion \\
-Año meteorológico 2023 (GWh) & \EnergiaMeteo & \MeteoBaja & \MeteoAlta & \MeteoRenovacion \\
-\bottomrule
-\end{tabular}
-\end{table}
+\grafico{potencia_mes_hora_2023}{Potencia media para cada combinación de mes y hora UTC. Los valores más altos se muestran en tonos más oscuros.}
 
-Todas las columnas usan las mismas huellas de 2023. En persistencia se supone que los módulos ya vistos siguieron instalados. El escenario bajo usa tecnología de 2010 y 0,9\% de degradación anual. El alto usa la tecnología más reciente compatible con la evidencia de cada porción y 0,5\% anual. La renovación integral supone tecnología de 2023 para todas las huellas. La tabla muestra la sensibilidad a esos supuestos. El cálculo energético mantiene fijas las huellas durante el periodo simulado.
+\grafico{perfil_horario_regional_2023}{Días medios de enero y julio con las mismas huellas y el escenario de referencia. El eje vertical mide potencia en MW. La energía de la página anterior suma las aportaciones de cada hora.}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.98\linewidth]{figuras/energia_anual_2023.png}
-\caption{Energía total de un año con las mismas huellas de 2023. Cada pareja compara el promedio climatológico con la meteorología de 2023 bajo un mismo supuesto tecnológico. Los escenarios expresan sensibilidad a supuestos deterministas.}
-\end{figure}
+En enero, el máximo del perfil medio ronda \PotenciaEnero{} MW a las \HoraEnero:00 UTC. En julio asciende a \PotenciaJulio{} MW a las \HoraJulio:00 UTC y la producción se extiende durante más horas. En hora peninsular, las 12:00 UTC corresponden a las 13:00 en enero y a las 14:00 en julio.
 
-\subsection{En qué meses y horas se concentra la producción}
+Estas medias ayudan a ubicar las horas de mayor producción. Para estudiar el autoconsumo de un edificio, habría que cruzar su curva horaria con la demanda y revisar los días por separado.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.86\linewidth]{figuras/produccion_mensual_2023.png}
-\caption{Energía mensual climatológica de las huellas de 2023 con PVGIS SARAH3, 2005--2023. Cada trazo corresponde a un supuesto tecnológico explícito.}
-\end{figure}
-\begin{figure}[H]
-\centering
-\includegraphics[width=.86\linewidth]{figuras/perfil_horario_regional_2023.png}
-\caption{Día medio de enero y julio con la meteorología de 2023. Se promedian las potencias simuladas de cada hora UTC para los días del mes. Se mantienen las mismas huellas y la referencia de 200 Wp/m\(^2\).}
-\end{figure}
 \clearpage
-\subsection{Cómo cambian las horas de producción con la geometría}
+\section{Cómo influyen la orientación y la inclinación}
 
-Se simulan cuatro geometrías en un mismo punto representativo de Piélagos (43,407229° N, 3,943124° O). Se mantienen 1 kWp, silicio cristalino, horizonte del relieve, montaje ventilado, pérdidas del 14\% y meteorología SARAH3 de 2023. La inclinación se mide respecto a la horizontal. En PVGIS, los aspectos este, sur y oeste son \(-90^\circ\), \(0^\circ\) y \(90^\circ\).
+En un punto de Piélagos se simularon cuatro montajes de 1 kWp con la misma meteorología de 2023. Se fijaron el silicio cristalino, las pérdidas del 14\,\%, el montaje ventilado y el horizonte del terreno. Así se puede atribuir a los ángulos la diferencia entre las curvas de este ejemplo.
 
-En julio, con \(30^\circ\) de inclinación, la hora de máxima potencia media pasa de las \PicoEste:00 UTC al este a las \PicoOeste:00 UTC al oeste. En orientación sur, cambiar de \(10^\circ\) a \(30^\circ\) lleva la energía de enero de \EneroSurBajo{} a \EneroSur{} kWh/kWp y la de julio de \JulioSurBajo{} a \JulioSur{} kWh/kWp. En invierno el Sol pasa más bajo y el plano al sur más inclinado intercepta mejor la radiación directa. La nube y el horizonte pueden mover el máximo de una jornada concreta.
+\grafico{geometria_energia_pielagos}{Arriba, perfil de un día medio de julio al orientar un plano de \(30^\circ\) al este, al sur y al oeste. Abajo, energía mensual de dos planos al sur con distinta inclinación. PVGIS SARAH3, Piélagos.}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.86\linewidth]{figuras/geometria_energia_pielagos.png}
-\caption{Curvas comparables de PVGIS para Piélagos. Las tres primeras mantienen \(30^\circ\) y aíslan la orientación. Las dos curvas al sur aíslan la inclinación. La leyenda inferior recoge también la suma anual.}
-\end{figure}
+Con \(30^\circ\) de inclinación, el pico del día medio de julio pasa de las \PicoEste:00 UTC hacia el este a las \PicoOeste:00 UTC hacia el oeste. El plano orientado al sur alcanza su máximo a las \PicoSur:00 UTC. El dato sirve para comparar cuándo rendiría más cada montaje dentro del día.
 
-\paragraph{De la curva a una cubierta.} Una ocupación horizontal de 100 m\(^2\) a \(30^\circ\) corresponde a 115,47 m\(^2\) sobre el plano. A 200 Wp/m\(^2\) son 23,09 kWp de referencia. Con la geometría sur de \(30^\circ\) y el rendimiento de enero de la figura, el cálculo es \(23{,}09\times\EneroSur\), unos 1\,383 kWh en el mes. El rendimiento ya incorpora las pérdidas de PVGIS. El ejemplo supone que la máscara representa superficie de módulo y que la cubierta comparte el rendimiento de la referencia municipal.
+Al sur, pasar de \(10^\circ\) a \(30^\circ\) lleva la producción de enero de \EneroSurBajo{} a \EneroSur{} kWh/kWp. En julio pasa de \JulioSurBajo{} a \JulioSur{} kWh/kWp. En esta simulación, el plano más inclinado aprovecha mejor el Sol bajo de enero. El de menor pendiente gana algo de producción en julio.
 
-\section{Qué puede cambiar las estimaciones}
-Con densidades uniformes de 163 y 218 Wp/m\(^2\), la potencia pasa a \DensidadBajaPotencia{} y \DensidadAltaPotencia{} MWp. Con 200 Wp/m\(^2\), pérdidas globales del 10\% y 20\% llevan a \PerdidaBajaEnergia{} y \PerdidaAltaEnergia{} GWh/año. Estos cambios ilustran la dependencia de parámetros.
+\clearpage
+\section{Cuánto dependen las cifras de los supuestos}
 
-La corrección de la inclinación añade cerca de 1,16 MWp frente a aplicar 200 Wp/m\(^2\) directamente a la superficie horizontal. El área depende también de qué abarcan las máscaras. En 100 puntos revisados dentro de ellas se distinguieron 66 positivos, 8 negativos claros y 26 casos dudosos o de posible solar térmica. Para estimar el sesgo regional hay que medir también la omisión fuera de las máscaras.
+La potencia por metro cuadrado se desconoce en buena parte del inventario. Sobre la misma área de módulos, aplicar 163 o 218 Wp/m\(^2\) llevaría la potencia nominal de \DensidadBajaPotencia{} a \DensidadAltaPotencia{} MWp. Si se fija la densidad de referencia y se ensayan pérdidas del 10\,\% y 20\,\%, la energía climatológica pasa de \PerdidaBajaEnergia{} a \PerdidaAltaEnergia{} GWh/año.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.37\linewidth]{figuras/ejemplo_falso_positivo.png}\quad
-\includegraphics[width=.37\linewidth]{figuras/ejemplo_falso_negativo.png}
-\caption{Ejemplos de comisión sobre una cubierta y omisión en un conjunto de paneles. El rojo indica comisión y el azul, omisión respecto a la etiqueta.}
-\end{figure}
+\grafico{energia_anual_2023}{Producción simulada para las huellas de 2023 bajo cada supuesto tecnológico. La meteorología es la misma en las cuatro barras.}
 
-\section{Qué se observó en los vuelos anteriores}\label{sec:vuelos}
+Para los casos de persistencia se supone que los paneles visibles en vuelos anteriores siguieron instalados. El caso bajo usa tecnología de 2010 y una degradación del 0,9\,\% anual. El alto usa la tecnología más reciente compatible con cada observación y un 0,5\,\%. En renovación integral se asigna tecnología de 2023 a toda la superficie. La diferencia entre los \MeteoBaja{} GWh de persistencia baja y los \MeteoRenovacion{} GWh de renovación integral indica cuánto pesan esas hipótesis.
 
-\subsection{Superficie anotada en cada muestra manual}
-La tabla responde a una pregunta concreta. Cuánta superficie de paneles se dibujó en los recortes revisados de cada vuelo. Entre 2014, 2017 y 2020 cambiaron los lugares y la superficie que se revisaron. Para medir un cambio hay que examinar el mismo lugar. El visor permite filtrar los 391 recortes revisados en los tres vuelos.
+Los escenarios conservan las mismas huellas y cambian los supuestos energéticos. Su amplitud describe la sensibilidad a esos supuestos. La superficie de partida puede verse afectada por falsas detecciones y omisiones, especialmente fuera de los recortes revisados.
+
+\ifdefined\RecortesRevisionActual
+\subsection*{Qué cambia si los paneles antiguos tienen menos Wp por m²}
+
+Cada porción de la huella de 2023 se puede asignar al primer vuelo en el que aparecen paneles en ese lugar. El \EvidenciaPreviaPct\,\% de la huella coincide con anotaciones positivas de vuelos anteriores. El ejemplo del 6\,\% aproxima esa proporción con un reparto por años ilustrativo. El del 30\,\% ensaya qué pasaría si hubiera más superficie antigua entre las huellas de fecha desconocida.
+
+Para este cálculo rápido se suponen 150 Wp/m\(^2\) para 2014 o antes, 165 para 2017, 190 para 2020 y 200 para el resto. Se ponderan por la superficie de módulos y se multiplican la potencia y la producción de referencia por la densidad media dividida entre 200.
 
 \begin{table}[H]
-\centering
-\caption{Resultados de las muestras manuales. La cobertura es el área total de los recortes revisados.}
-\begin{tabular}{lrrr}
+\centering\small
+\caption{Repartos ilustrativos de superficie de módulos en el orden 2014 o antes, 2017, 2020 y resto. La energía usa la meteorología de 2023.}
+\begin{tabular}{@{}lrrrr@{}}
 \toprule
-Vuelo & Recortes revisados & Cobertura (km\(^2\)) & Paneles anotados (ha) \\
+Supuesto & Reparto (\%) & Media (Wp/m\(^2\)) & MWp & GWh \\
 \midrule
-2014 & \RecortesCatorce & \CoberturaCatorce & \AreaCatorce \\
-2017 & \RecortesDiecisiete & \CoberturaDiecisiete & \AreaDiecisiete \\
-2020 & \RecortesVeinte & \CoberturaVeinte & \AreaVeinte \\
+Referencia uniforme & --- & 200,0 & 53,34 & 55,55 \\
+Ejemplo con un 6\,\% antiguo & 1 / 2 / 3 / 94 & 198,5 & 52,94 & 55,13 \\
+Ejemplo con un 30\,\% antiguo & 5 / 10 / 15 / 70 & 192,5 & 51,34 & 53,46 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.98\linewidth]{figuras/ortofotos_comillas.png}
-\caption{Mismo recorte de Comillas en cuatro vuelos. Azul para los polígonos LabelMe, ámbar para la máscara U-Net. Las imágenes de 2014, 2017 y 2020 proceden de los originales anotados. El recorte de 2023 procede del GeoTIFF PNOA de inferencia. © Gobierno de Cantabria e IGN/CNIG.}
-\end{figure}
+La diferencia frente a la referencia ronda el 0,75\,\% en el primer ejemplo y el 3,75\,\% en el segundo. El ejercicio mantiene la geometría y las pérdidas y varía solo la potencia nominal por superficie. Los escenarios de persistencia del gráfico anterior incluyen degradación.
+\fi
 
-En Comillas ya se observan paneles en 2014. Las máscaras varían entre imágenes y en 2023 cambia también la fuente de la máscara. Para atribuir una ampliación o sustitución hay que examinar la ortofoto y, cuando el equipo no se distingue, consultar el expediente.
+\clearpage
+\section{Qué se vio en los vuelos anteriores}
 
-\subsection{Cuánta superficie de 2023 tiene evidencia de paneles anteriores}
+Para 2014, 2017 y 2020 se buscaron paneles en recortes seleccionados tomando 2023 como referencia. Las huellas anteriores se dibujaron a mano. La cantidad anotada aumenta entre las muestras, igual que el terreno revisado. Los metros cuadrados de esos vuelos se refieren a los lugares visitados en cada muestra. El valor de 2023 corresponde al inventario de toda la zona procesada.
 
-Aquí el punto de partida son las \AreaHorizontalHa{} ha detectadas en 2023. Se pregunta qué parte coincide con paneles dibujados en cualquiera de los vuelos anteriores. Un positivo demuestra que ya había paneles en ese lugar. Suponer que siguen siendo los mismos módulos permite acotar la antigüedad. La superficie revisada sin coincidencia incluye casos en los que la visibilidad o la segmentación pueden explicar la diferencia. Para la superficie fuera de los recortes, la antigüedad queda abierta.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=.98\linewidth]{figuras/cobertura_evidencia_2023.png}
-\caption{Las tres partes suman la superficie detectada en 2023. El \EvidenciaPreviaPct\% con positivo anterior y el \RevisadaSinPositivoPct\% revisado sin positivo forman el \CoberturaHistoricaPct\% cubierto por recortes históricos.}
-\end{figure}
-
-\section{Por qué difieren las cifras del mapa, REE e IDAE}
-
-\subsection{Potencia. Fecha, unidad y población}
-
-El mapa estima \PotenciaComun{} MWp nominales DC a partir de superficies fotografiadas en 2023. REE publica potencia eléctrica para un parque que cambia durante el año. La serie fotovoltaica total de REE incluye autoconsumo. En agosto suma 22,297 MW, de los que 17,946 MW son autoconsumo. El IDAE publica su inventario anual acumulado. Se comprobó que la comparación depende de la serie y de la fecha.
-
+\ifdefined\RecortesRevisionActual
+  \newcommand{\MetodoInventario}{U-Net y revisión manual}
+  \newcommand{\RecortesInventario}{\RecortesRevisionActual}
+\else
+  \newcommand{\MetodoInventario}{U-Net regional}
+  \newcommand{\RecortesInventario}{---}
+\fi
 \begin{table}[H]
 \centering
-\caption{Potencia fotovoltaica publicada para Cantabria (MW). IDAE publica cierres anuales.}
-\begin{tabular}{lrr}
+\caption{Superficie horizontal observada por vuelo. El recuento indica los recortes revisados a mano.}
+\begin{tabular}{llrrr}
 \toprule
-Fecha de referencia & REE, total FV & IDAE, FV acumulada \\
+Vuelo & Método & Recortes & Terreno (km\(^2\)) & Huella (m\(^2\)) \\
 \midrule
-Diciembre de 2022 & 14,463 & 24,625 \\
-Agosto de 2023 & 22,297 & --- \\
-Diciembre de 2023 & 25,287 & 24,820 \\
+2014 & Dibujo manual & \RecortesCatorce & \CoberturaCatorce & \AreaCatorce \\
+2017 & Dibujo manual & \RecortesDiecisiete & \CoberturaDiecisiete & \AreaDiecisiete \\
+2020 & Dibujo manual & \RecortesVeinte & \CoberturaVeinte & \AreaVeinte \\
+2023 & \MetodoInventario & \RecortesInventario & \CoberturaRegional & \AreaHorizontal \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-La diferencia entre las fuentes era de 10,16 MW a cierre de 2022 y se redujo a 0,47 MW un año después. El IDAE declara 0,200 MW de potencia instalada en 2023, mientras que el total de REE aumenta 10,824 MW entre sus dos cierres. Así, una coincidencia al cierre de 2023 dice poco sobre la fecha de alta de cada instalación. El IDAE cita a REE entre sus fuentes generales y REE combina información de distribuidores, medidas y estimaciones. \href{https://www.ree.es/es/datos/autoconsumo/potencia-instalada-autoconsumo}{Series de REE} y \href{https://informesweb.idae.es/informe-estadistico/}{Informe IDAE}.
+\grafico{superficie_vuelos_manuales}{Superficie de los paneles dibujados y extensión revisada en cada vuelo anterior. Cada valor suma la unión de los polígonos o recortes del vuelo.}
 
-Con una relación ilustrativa de 1,1 a 1,3 MWp DC por MW AC, el dato de agosto de REE equivaldría a 24,53--28,99 MWp si ambos inventarios describieran el mismo parque. Incluso \NominalBaja{} MWp, el escenario bajo de persistencia del mapa, sigue por encima. La diferencia de unidades y la sensibilidad tecnológica ensayada dejan una brecha sin explicar.
+\grafico[.98]{ortofotos_comillas}{Mismo encuadre en Comillas. Azul para los polígonos de LabelMe y ámbar para las huellas de U-Net. Ortofotos © Gobierno de Cantabria e IGN/CNIG.}
 
-\subsection{Qué explicaciones se comprobaron}
+En Comillas ya se ven paneles en 2014. Al leer cambios de contorno conviene mirar la ortofoto junto a la máscara, porque en 2023 cambia el método de delimitación. El visor permite explorar las \RecortesComunes{} ventanas revisadas en los tres vuelos antiguos conservando el encuadre.
+
+\clearpage
+\section{Qué conclusiones permite el inventario}
+
+Los vuelos antiguos cubren el \CoberturaHistoricaPct\,\% de la huella detectada en 2023. El \EvidenciaPreviaPct\,\% del total coincide con una anotación positiva anterior. Eso acredita que ya se veían paneles en ese lugar en algún vuelo anterior. La fecha de montaje o sustitución necesitaría otra fuente.
+
+\grafico{cobertura_evidencia_2023}{Toda la huella de 2023, clasificada según su coincidencia con recortes y polígonos anotados en los vuelos anteriores.}
 
 \begin{itemize}
-\item \textbf{Inflación geométrica.} El área bruta y la unión de las máscaras coinciden en la publicación regional. Las huellas de hasta 2 m\(^2\) suman el 1,22\% del área. Los tres recintos de vegetación documentados equivalen a unos 0,40 MWp a densidad común aplicada a su área horizontal. Esas magnitudes son pequeñas frente a la diferencia observada.
-\item \textbf{Error de detección y de superficie.} En Solares se estimaron 3,075 MWp frente a 3,208 MWp de proyecto. En El Soplao se estimaron 60,67 kWp frente a 90 kWp documentados. En la prueba espacial, el sesgo de área local pasó del \(-1{,}97\)\% al \(-9{,}39\)\% al separar el test más de 100 m del aprendizaje. Los resultados apoyan una validación territorial independiente para medir comisión y omisión, especialmente en emplazamientos grandes.
-\item \textbf{Cobertura administrativa.} La CNMC documentó altas autonómicas ausentes del RADNE. El extracto del registro y la revisión de ortofotos tienen unidades distintas. REE usa además los datos de distribuidores y estimaciones propias. La omisión documentada en el registro no cuantifica una falta de potencia en REE. \href{https://www.cnmc.es/sites/default/files/6271907.pdf}{Informe de la CNMC} y \href{https://www.ree.es/sites/default/files/2025-12/metodologia-autoconsumo-redelectrica.pdf}{Metodología REE}.
+\setlength{\itemsep}{.12em}
+\item El inventario delimita \AreaHorizontal{} m\(^2\) en planta. \MunicipiosMayorArea{} reúnen el \MunicipiosMayorAreaPct\,\% del total.
+\item El potencial simulado del parque visible es de \EnergiaMeteo{} GWh con la meteorología de 2023. El \SemestreMeteo\,\% se concentra entre abril y septiembre. El reparto por horas cambia con la estación y con la orientación de los módulos.
+\item Los vuelos anteriores permiten documentar presencia en emplazamientos concretos. Los totales de sus muestras tienen coberturas distintas y la mayor parte del inventario de 2023 queda fuera de ellas.
 \end{itemize}
 
-\subsection{Energía. Qué ocurre al comparar el mismo tamaño de parque}
+\subsection*{Estadísticas eléctricas de referencia}
+Se consultaron las series de REE e IDAE para contextualizar Cantabria. En los datos revisados, el resultado del contraste dependía de la serie escogida y de la fecha de referencia. Para cotejar el inventario con las series haría falta emparejar el mismo conjunto de instalaciones, alinear fechas y unidades y distinguir qué parte de la generación se obtuvo de medidas o estimaciones. Las series se conservan como contexto. \href{https://www.ree.es/sites/default/files/2025-12/metodologia-autoconsumo-redelectrica.pdf}{Metodología de REE} y \href{https://informesweb.idae.es/informe-estadistico/definiciones.php}{fuentes y definiciones del IDAE}.
 
-Con la meteorología de 2023 y todas las huellas visibles fijas durante el año, PVGIS da \EnergiaMeteo{} GWh. Para probar cuánto importa el tamaño del parque, se conserva ese rendimiento mensual por kWp y se cambia solo la potencia. Con la potencia de agosto de REE fija, el resultado baja a \ReeAgostoFijo{} GWh. Con la potencia media entre cada par de cierres consecutivos, baja a \EnsayoRee{} GWh frente a \EnergiaRee{} GWh publicados por REE. El ensayo usa 1 kWp DC por kW de la serie como equivalencia de cálculo.
+\subsection*{Dónde consultar las cifras}
+El visor compartible \path{docs/panel_indicadores.html} permite localizar huellas, comprobar coberturas y consultar perfiles. La guía de artefactos indica cómo consultar los paquetes. Los datos de esta edición se guardan en la carpeta
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=.80\linewidth]{figuras/contraste_ree_2023.png}
-\caption{Las barras muestran la generación mensual publicada. Las dos líneas usan el mismo rendimiento de PVGIS, con el tamaño del parque de agosto fijo y con la potencia de cada mes de REE.}
-\end{figure}
+\path{runs/campanias/2023/kaggle-2026-12-12-final/}.
 
-\textbf{Resultado del contraste.} La diferencia anual del ensayo con potencia variable es \DiferenciaEnergiaRee{} GWh. El tamaño supuesto del parque y la evolución durante el año explican gran parte de la distancia entre las dos cifras de energía. La brecha de potencia sigue abierta. Como parte de la generación de autoconsumo de REE se estima, la cercanía de las curvas tampoco aporta una medida independiente del error de PVGIS. Para avanzar habría que enlazar una muestra de instalaciones con su huella, potencia DC y AC, fecha de entrada en servicio y lecturas de generación. La memoria técnica recoge la trazabilidad de estas comprobaciones.
-
-
-\clearpage
-\section{Aplicaciones del visor y de los resultados}
-\paragraph{Actualizar inventarios.} Filtra un municipio y combina el mapa de superficies con las fichas de detección. Las capas de edificios y parcelas son referencias para cruzar expedientes. La capa de cobertura del GeoPackage permite verificar si un lugar entró en la inferencia.
-
-\paragraph{Examinar una actuación.} Localiza el lugar en el visor y cambia de campaña sin mover el encuadre. Si hay una ventana revisada, compara ortofotos con y sin máscaras. Un primer positivo aporta una fecha en la que ya había paneles visibles. Una fecha de puesta en marcha o de renovación exige documentación adicional.
-
-\paragraph{Desplazar consumos flexibles.} En el panel, selecciona un municipio y compara el perfil de día medio de enero y julio. La figura de Piélagos muestra cómo la orientación cambia la hora de máxima producción. Para dimensionar un equipo o estimar autoconsumo hay que cruzar la serie con la demanda, las sombras, los inversores y los límites de operación del sitio.
-
-\paragraph{Priorizar una comprobación con expedientes.} Empieza por los emplazamientos que más contribuyen a la superficie de un municipio. El mapa ayuda a localizar la huella. La ficha del equipo y la fecha de alta permiten comparar potencia DC, potencia de inversor y vigencia con el mismo alcance. Si hay generación medida, conserva su periodo de lectura para comparar la energía con la simulación.
-
-\subsection{Dónde están los datos que alimentan las figuras}\label{sec:datos}
-La publicación se genera en \path{runs/campanias/2023_publicada/}. La tabla permite localizar tanto los resultados principales como los valores exactos detrás de los gráficos. El ZIP de documentación incluye los agregados y las tablas de las figuras. El GeoPackage y el detalle por huella permanecen en la salida regional completa.
-
-\begin{table}[H]\small
-\centering
-\begin{tabular}{>{\raggedright\arraybackslash}p{.45\linewidth}>{\raggedright\arraybackslash}p{.47\linewidth}}
+\begin{center}\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{.46\linewidth}>{\raggedright\arraybackslash}p{.49\linewidth}@{}}
 \toprule
-Archivo & Qué contiene \\
+Archivo o carpeta & Contenido \\
 \midrule
-\path{resumen_regional.json} y \path{resumen_municipal.csv} & Área horizontal e inclinada, componentes, potencia y energía por escenario. \\
-\path{densidad_municipal_2023.csv} & Cobertura procesada, porcentaje de municipio cubierto y m\(^2\) de huella por km\(^2\) procesado. \\
-\path{resumen_inclinacion_2023.csv} y \path{resumen_orientacion_lidar_2023.csv} & Área de módulos por intervalo de inclinación aplicada y por sector geográfico observado con LiDAR. \\
-\path{produccion_mensual.csv} y \path{horarias/2023/} & Climatología mensual. Series y agregados con meteorología de 2023, separados por escenario. \\
-\path{inventario.gpkg}, \path{energia_paneles.csv} y \path{lidar_publicado.csv} & Máscaras, municipios y cobertura. Cálculo por porción. Ángulos aceptados por componente. \\
+\path{resumen_regional.json}, \path{resumen_municipal.csv} & Superficie, potencia y energía regional y municipal. \\
+\path{densidad_municipal_2023.csv}, \path{inventario.gpkg} & Densidad, huellas por origen y cobertura de la revisión. \\
+\path{produccion_mensual.csv}, \path{horarias/2023/} & Climatología mensual y series UTC de 2023, por escenario. \\
+\path{energia_paneles.csv}, \path{lidar_publicado.csv} & Geometría aplicada, potencia y energía por porción, y ajustes por huella. \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{center}
 
 \end{document}

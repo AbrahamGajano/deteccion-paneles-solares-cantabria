@@ -2,13 +2,15 @@
 
 ## Geografía y geometrías
 
+Ejecuta los ejemplos desde la raíz con el entorno del proyecto instalado. Si ya tienes la entrega de 2023 y quieres comprobarla o recalcularla, sigue primero los comandos del README. [Instalación y reproducción](../README.md#reproducir-la-publicación)
+
 ```powershell
 .\.venv\Scripts\python.exe -m paneles_solares.geografia.municipios
 .\.venv\Scripts\python.exe -m paneles_solares.geografia.catastro
 .\.venv\Scripts\python.exe -m paneles_solares.geografia.regenerar
 ```
 
-La cartografía de edificaciones describe el contexto. La superficie regional usa la unión de todos los componentes, incluidos los exteriores a las huellas edificadas. Si una pieza cruza un municipio, el cálculo reparte su área en EPSG:25830. Si varias detecciones solapan la misma zona, la contabiliza una vez y asigna porciones iguales antes de calcular la energía. Se conservan las áreas fuera del límite municipal, si las hay. Consulte la capa de cobertura efectiva para distinguir una zona observada sin detecciones de una zona sin imagen utilizable.
+La superficie regional usa la unión de todos los componentes, incluidos los exteriores a los edificios de referencia. El cálculo reparte las piezas que cruzan municipios en EPSG:25830 y conserva las porciones fuera del marco municipal. Si varias detecciones se solapan, contabiliza cada zona una vez y reparte su superficie entre ellas antes de calcular la energía. Consulta la capa de cobertura para distinguir terreno procesado sin detecciones de terreno sin imagen utilizable.
 
 ## Rejilla espacial de la inferencia
 
@@ -18,7 +20,7 @@ Las ventanas contienen aproximadamente 76,8 m por lado. El lado en píxeles se o
 
 | Archivo | Contenido |
 |---|---|
-| `inventario.gpkg` | Detecciones completas de U-Net, cobertura efectiva y municipios con indicadores. |
+| `inventario.gpkg` | Huellas con su origen, recortes revisados, cobertura efectiva y municipios con indicadores. |
 | `resumen_regional.json` | Ámbito, cobertura efectiva, componentes y totales regionales. |
 | `resumen_municipal.csv` | Área, potencia y energía por municipio. El recuento regional es de IDs únicos. Un ID en varios municipios puede figurar una vez en cada uno. |
 | `energia_paneles.csv` | Detalle por huella, municipio y perfil de geometría. Cada fila de una cubierta imputada contiene parte del área, potencia y energía. |
@@ -30,45 +32,55 @@ Las ventanas contienen aproximadamente 76,8 m por lado. El lado en píxeles se o
 
 ## Visor de campañas
 
-El selector de campaña cambia los totales y la ortofoto manteniendo el encuadre. Las campañas manuales muestran el total de sus recortes por unión geométrica. 2023 muestra el total de la zona procesada. Las capas azules son anotaciones manuales, los recortes con ausencia son grises y las máscaras de U-Net de 2023 son ámbar. Los límites violeta se refieren a edificios CBT23/LULC23 y al parcelario de 2023 vinculados por intersección. Para trazabilidad, las tablas `detecciones_edificios.csv` y `detecciones_parcelas.csv` están junto a la inferencia original.
+El selector de campaña cambia los totales y la ortofoto manteniendo el encuadre. Los vuelos anteriores muestran la superficie anotada en los recortes de cada vuelo. En 2023 se muestra toda la zona procesada. El azul identifica las huellas manuales, el ámbar las huellas de U-Net y el gris los recortes con ausencia confirmada. El borde violeta muestra edificios o parcelas relacionados por intersección. Las tablas `detecciones_edificios.csv` y `detecciones_parcelas.csv` se conservan junto al GeoPackage revisado.
 
 El HTML compartible incorpora totales, geometrías, series agregadas y las fichas. «Sin fondo» permite consultarlos sin conexión. Los recortes se solicitan al servicio cartográfico oficial en la misma extensión de la ventana anotada y muestran su ortofoto de publicación. El ejemplo del PDF se reproduce desde los PNG anotados y el GeoTIFF fuente directamente.
 
-«Explorar registros» admite búsqueda por identificador o municipio y descarga la selección completa en CSV. En los años históricos, el filtro común se limita a ventanas revisadas en los tres vuelos. En 2023, los filtros de uso se refieren a los edificios que intersectan cada huella y la asignación de la ficha al municipio usa un punto de la geometría. Las estadísticas oficiales del proyecto conservan el reparto geométrico por área, incluso cuando una máscara cruza el límite municipal.
+«Explorar registros» admite búsqueda por identificador o municipio y descarga la selección en CSV. En los años históricos, el filtro común muestra las ventanas revisadas en los tres vuelos. En 2023, el filtro de uso consulta los edificios que intersectan la huella y la ficha le asigna municipio por un punto de la geometría. Los totales del inventario reparten el área de las huellas que cruzan un límite.
 
 En «Comparar observaciones en los mismos recortes» se muestran las transiciones entre estados anotados para un par de campañas. Los recuentos se refieren a ventanas con revisión en ambos años. Sirven para localizar recortes y examinar las imágenes de los dos vuelos. [Análisis y límites de interpretación](analisis_resultados.pdf)
 
-El README describe cómo recalcular la publicación en una carpeta nueva. Para regenerar el HTML de esa copia, usa `python -m paneles_solares.visualizacion.panel_indicadores runs/campanias/2023/reproducida`. El perfil de un día medio usa el año meteorológico de la serie seleccionada y permite escoger el mes.
+Para regenerar el HTML, ejecuta `python -m paneles_solares.visualizacion.panel_indicadores RUTA_CAMPAÑA`. Con `--compartir docs/panel_indicadores.html` puedes actualizar la copia del repositorio. El perfil de un día medio usa el año meteorológico de la serie seleccionada y permite escoger el mes.
+
+## Lectura de las estimaciones
 
 PVGIS usa una referencia municipal ponderada por área, silicio cristalino, horizonte del terreno, montaje ventilado y un sistema de 1 kWp. La potencia DC estimada multiplica el área de módulos por la densidad del escenario. PVGIS aplica las pérdidas una vez. La producción se refiere a un parque fijo operando todo el periodo meteorológico de la estimación. Las fechas de adquisición de la ortofoto determinan la población observada y se gestionan de forma independiente al año meteorológico.
 
-`origen_geometria` identifica el plano LiDAR aceptado, la distribución de cubiertas o la referencia plana. `proporcion_geometria` es la fracción del área de la pieza municipal asignada a cada perfil. Para reconstruir los totales por huella, sume las magnitudes de sus filas. La procedencia conserva los perfiles y el criterio de aplicación.
+`origen_geometria` identifica el plano LiDAR aceptado, la distribución de cubiertas o la referencia plana. `proporcion_geometria` es la fracción del área de la pieza municipal asignada a cada perfil. Para reconstruir los totales por huella, suma las magnitudes de sus filas. La procedencia conserva los perfiles y el criterio de aplicación.
 
-Con --anotaciones-historicas, el programa abre los JSON LabelMe originales y comprueba su SHA-256 y georreferencia. Las columnas fraccion_visible_<año> asignan porciones disjuntas al primer positivo observado. Las marcas de ausencia describen el emplazamiento revisado en una ventana. La superficie sin evidencia positiva queda sin fecha inferida. El cálculo conserva cobertura previa, potencia nominal, equivalente DC tras degradación y producción estimada. Las series adicionales están en horarias/AAAA, bajo persistencia_baja, persistencia_alta y renovacion_alta.
+Con `--anotaciones-historicas`, el programa abre los JSON LabelMe originales y comprueba su SHA-256 y georreferencia. Las columnas `fraccion_visible_<año>` asignan porciones disjuntas al primer positivo observado. Las marcas de ausencia describen el emplazamiento revisado en una ventana. La superficie sin evidencia positiva queda sin fecha inferida. El cálculo conserva cobertura previa, potencia nominal, equivalente DC tras degradación y producción estimada. Las series alternativas están en `horarias/AAAA/`, bajo `persistencia_baja`, `persistencia_alta` y `renovacion_alta`.
 
 ## LiDAR
 
-El resumen debe corresponder al GeoPackage de inferencia por SHA-256 y año. El LiDAR PNOA de tercera cobertura se adquirió entre septiembre y diciembre de 2023. El ajuste necesita apoyo plano interior y exterior. Para recomputarlo, usa --recalcular-lidar. Con ventanas y LAZ existentes, usa además --preparacion-lidar CARPETA_VENTANAS CARPETA_RECORTES. El archivo lidar_publicado.csv registra por huella el motivo de aceptación o rechazo, inclinación y azimut. [Memoria técnica](memoria_tecnica.pdf)
+El resumen debe corresponder al GeoPackage de inferencia por SHA-256 y año. El LiDAR PNOA de tercera cobertura se adquirió entre septiembre y diciembre de 2023. El ajuste necesita apoyo plano interior y exterior. Para recalcularlo, usa `--recalcular-lidar`. Con ventanas y LAZ existentes, usa además `--preparacion-lidar CARPETA_VENTANAS CARPETA_RECORTES`. El archivo `lidar_publicado.csv` registra por huella el motivo de aceptación o rechazo, la inclinación y el azimut. [Memoria técnica](memoria_tecnica.pdf)
 
 Para revisar ortofoto, nube de puntos y planos de la muestra de diagnóstico que conserva el proyecto, ejecuta `.\.venv\Scripts\python.exe -m paneles_solares.lidar.visor_resultados` y abre `http://127.0.0.1:8052/`. El visor de diagnóstico usa `casos.csv` y los `resumen.json` individuales del lote elegido. La tabla regional vigente, en cambio, se consulta en `lidar_publicado.csv` y está asociada por identificador a la inferencia regional.
 
-## Entradas y PDF
+## Figuras y PDF
 
-Para inferir use `--ortofotos <carpeta>` y `--metadatos-ortofoto <manifiesto>` en lugar de `--inventario`. La opción `--bbox` recorta una prueba. [README y comando de publicación de 2023](../README.md).
+Si cambias el texto, puedes compilar directamente con las figuras y el archivo de cifras del repositorio. Usa dos pasadas de pdfLaTeX para resolver el índice y las referencias.
 
 ```powershell
-.\.venv\Scripts\python.exe docs/generar_figuras.py
 Push-Location docs
-foreach ($nombre in @('historial_proyecto', 'memoria_tecnica', 'analisis_resultados')) {
-    pdflatex -interaction=nonstopmode -halt-on-error "$nombre.tex"
-    if ($LASTEXITCODE -ne 0) { throw "Error al compilar $nombre" }
-    pdflatex -interaction=nonstopmode -halt-on-error "$nombre.tex"
-    if ($LASTEXITCODE -ne 0) { throw "Error al compilar $nombre" }
+try {
+    foreach ($nombre in @('historial_proyecto', 'memoria_tecnica', 'analisis_resultados')) {
+        foreach ($pasada in 1..2) {
+            pdflatex -interaction=nonstopmode -halt-on-error "$nombre.tex"
+            if ($LASTEXITCODE -ne 0) { throw "Error al compilar $nombre" }
+        }
+    }
+} finally {
+    Pop-Location
 }
-Pop-Location
 ```
 
-El generador escribe la sensibilidad y las tablas numéricas `densidad_municipal_2023.csv`, `resumen_inclinacion_2023.csv` y `resumen_orientacion_lidar_2023.csv` dentro de la publicación. El ejemplo de Comillas abre los PNG de LabelMe y el GeoTIFF PNOA de `data/pnoa/`. Piélagos reutiliza cuatro series PVGIS de `runs/cache_pvgis/` a 1 kWp con la misma meteorología. El contraste eléctrico usa `datos/ree_fotovoltaica_cantabria.csv`. [Análisis y localización de datos](analisis_resultados.pdf) · [Método y fuentes](memoria_tecnica.pdf)
+Puedes regenerar las figuras y `docs/resultados_2023.tex` con los datos publicados ejecutando el generador desde la raíz.
+
+```powershell
+.\.venv\Scripts\python.exe docs/generar_figuras.py --solo-figuras
+```
+
+Comillas usa los PNG de LabelMe y el GeoTIFF PNOA de `data/pnoa/`. Los dos ejemplos de la revisión de 2023 usan los PNG confirmados del pool y los GeoPackage de v0.1.0, de la nueva predicción automática y del inventario final. Piélagos reutiliza cuatro series PVGIS de `runs/cache_pvgis/`. Para preparar los CSV del verificador, usa `--campania CARPETA --solo-tablas`. Sin un modo explícito, el generador actualiza figuras, cifras LaTeX y CSV. [Archivos necesarios](artefactos.md)
 
 ## Etiquetado y validación
 
@@ -83,6 +95,8 @@ $lote = "data/labeling/lotes/2023/revision-100"
 
 Ejecuta solo `abrir_revision` para continuar una cola existente. LabelMe abre la primera imagen pendiente con el resto del lote disponible. El perfil reduce el tamaño de los puntos y guarda automáticamente las ediciones y las marcas. Pulsa **D** para avanzar, **A** para retroceder y **T** para alternar entre la ortofoto y los contornos.
 
+Si Windows devuelve el error 3 al sustituir un JSON, el lanzador conserva la edición en un registro local antes de guardarla. Al reabrir el lote con el mismo comando recupera los guardados interrumpidos.
+
 Revisa toda la imagen y marca `revisada` antes de pasar a la siguiente. Conserva los polígonos correctos. Para un retoque, pulsa **Ctrl+J** y arrastra el vértice. Si el contorno entero está mal, selecciónalo, pulsa **Supr** y dibuja uno nuevo con **Ctrl+N** y la clase `panel_solar`. Haz doble clic para cerrar el nuevo polígono. Si eliminas el último falso positivo, marca `revisada` con la imagen vacía. Si el recorte es dudoso o inutilizable, activa también `dudosa` o `descartar`.
 
 Las propuestas simplifican los contornos conservando al menos un 95 % de IoU con los polígonos de la máscara antes de simplificar. Cuando termines una tanda, cierra LabelMe e incorpora las revisadas con `python -m paneles_solares.etiquetado.incorporar_labeling --lote RUTA_LOTE`.
@@ -95,18 +109,69 @@ La incorporación conserva las propuestas sin confirmar en el lote. Las confirma
 
 ## Entrenamiento, evaluación y promoción
 
-El entrenamiento local guarda `best.pt` bajo `runs/entrenamiento/unet_resnet34/<ejecución>/` y registra el dataset, los pesos iniciales y las métricas en `entrenamiento.json`. Usa `--salida` para elegir un directorio nuevo. Evalúa y activa explícitamente el candidato elegido.
+El entrenamiento local guarda `best.pt` bajo `runs/entrenamiento/unet_resnet34/<ejecución>/` y registra el dataset, los pesos iniciales y las métricas en `entrenamiento.json`. Usa una salida de evaluación propia para conservar el CSV de referencia. Revisa Dice, precisión, exhaustividad y sesgo de superficie antes de activar el candidato.
 
 ~~~powershell
-& $python -m paneles_solares.modelos.evaluar_unet --pesos runs/entrenamiento/unet_resnet34/MI_EJECUCION/best.pt
+& $python -m paneles_solares.modelos.evaluar_unet --pesos runs/entrenamiento/unet_resnet34/MI_EJECUCION/best.pt --salida runs/evaluacion/MI_EJECUCION
 & $python -m paneles_solares.modelos.promover_unet runs/entrenamiento/unet_resnet34/MI_EJECUCION/best.pt
 ~~~
 
 La promoción verifica que los pesos encajan en ResNet34, guarda una copia por SHA-256 y cambia el puntero local `weights/unet_activo.json`. Para volver al original, promueve explícitamente `weights/unet_resnet34.pt`. Puedes fijar `--pesos` en la inferencia o en el preetiquetado para comparar modelos.
 
+## Recalcular Cantabria 2023 con revisión manual
+
+Ejecuta cada bloque desde la raíz del proyecto y espera a que termine antes de pasar al siguiente. La primera pasada lee las 957.468 teselas del índice de 2023. Si se interrumpe, repite el mismo comando para recuperar el avance de la última hoja guardada.
+
+~~~powershell
+.\.venv\Scripts\python.exe -u -X utf8 -m paneles_solares.modelos.indicadores_unet --anio 2023 --indice data/manifests/teselas.csv --pesos runs/entrenamiento/unet_resnet34/kaggle-2026-12-12/best.pt --salida runs/indicadores/2023/kaggle-2026-12-12
+~~~
+
+La fusión toma las anotaciones LabelMe válidas y confirmadas en el pool de 2023. En los solapes aplica primero las tandas nuevas. Dentro del mismo grupo asigna prioridad a los recortes positivos y usa el identificador de recorte para resolver el resto. Su GeoPackage conserva la cobertura de inferencia, la capa de recortes aplicados y el campo `origen_deteccion` de cada huella.
+
+~~~powershell
+.\.venv\Scripts\python.exe -u -X utf8 -m paneles_solares.datos.corregir_inventario --inventario runs/indicadores/2023/kaggle-2026-12-12/detecciones.gpkg --salida runs/indicadores/2023/kaggle-2026-12-12-corregido
+~~~
+
+El publicador reutiliza ventanas LiDAR completas y descarga el contexto faltante. Ajusta los planos sobre las huellas corregidas y genera los cálculos, las series y el visor. PVGIS utiliza la caché disponible y consulta el servicio para las referencias nuevas.
+
+~~~powershell
+.\.venv\Scripts\python.exe -u -X utf8 -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --recalcular-lidar --preparacion-lidar data/lidar/preparacion data/lidar/recortes_parciales --completar-lidar --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --anio-meteo 2023 --salida runs/campanias/2023/kaggle-2026-12-12-corregido
+~~~
+
+La edición final reutiliza los ajustes que ya se calcularon sobre el GeoPackage corregido. Para repetir sus cálculos con los paquetes de entradas y caché descomprimidos, usa una salida nueva.
+
+~~~powershell
+& $python -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --lidar runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --anio-meteo 2023 --solo-cache --salida runs/campanias/2023/kaggle-2026-12-12-reproducida
+~~~
+
+Genera las figuras, verifica la campaña y compila los PDFs en su propia carpeta. Las fuentes y figuras de partida se copian para tener también las ilustraciones de referencia que el generador no recalcula.
+
+~~~powershell
+$campania = 'runs/campanias/2023/kaggle-2026-12-12-final'
+$documentos = Join-Path $campania 'documentos'
+New-Item -ItemType Directory -Force $documentos | Out-Null
+Copy-Item -Path 'docs/historial_proyecto.tex','docs/memoria_tecnica.tex','docs/analisis_resultados.tex' -Destination $documentos -ErrorAction Stop
+Copy-Item -Path 'docs/figuras','docs/lidar' -Destination $documentos -Recurse -Force -ErrorAction Stop
+.\.venv\Scripts\python.exe -X utf8 docs/generar_figuras.py --campania $campania --salida-docs $documentos
+if ($LASTEXITCODE -ne 0) { throw 'Error al generar figuras y tablas' }
+.\.venv\Scripts\python.exe -X utf8 docs/verificar_publicacion.py --campania $campania
+if ($LASTEXITCODE -ne 0) { throw 'Error al verificar la campaña' }
+Push-Location $documentos
+try {
+    foreach ($nombre in @('historial_proyecto', 'memoria_tecnica', 'analisis_resultados')) {
+        foreach ($pasada in 1..2) {
+            pdflatex -interaction=nonstopmode -halt-on-error "$nombre.tex"
+            if ($LASTEXITCODE -ne 0) { throw "Error al compilar $nombre" }
+        }
+    }
+} finally {
+    Pop-Location
+}
+~~~
+
 ## Preparar el próximo vuelo
 
-Coloca los TIFF de cada campaña en una carpeta propia. El manifiesto de adquisición debe declarar `anio` y un objeto `hojas` con una entrada por nombre de TIFF. Cada hoja lleva `desde` y `hasta` en formato ISO, tomados de sus metadatos definitivos. Para una hoja RGB de 8 bits usa `divisor_rgb: 1`. Usa `257` para RGB de 16 bits con rango completo confirmado. Si el producto final tiene otra codificación, comprueba su escala antes de ampliar el lector.
+Coloca los TIFF de cada campaña en una carpeta propia y pásala con `--ortofotos`. El manifiesto de adquisición debe declarar `anio` y un objeto `hojas` con una entrada por nombre de TIFF. Cada hoja lleva `desde` y `hasta` en formato ISO, tomados de sus metadatos definitivos. Para una hoja RGB de 8 bits usa `divisor_rgb: 1`. Usa `257` para RGB de 16 bits con rango completo confirmado. Si el producto final tiene otra codificación, comprueba su escala antes de ampliar el lector.
 
 El publicador crea una ejecución en `runs/campanias/<año>/`. `--bbox` permite probar una extensión reducida en EPSG:25830. La inferencia directa guarda en `runs/indicadores/<año>/` y la regional se puede reanudar indicando la misma salida incompleta y las mismas entradas. La generación del índice puede ejecutarse por separado con `geografia.teselas`. Las ejecuciones finalizadas requieren una carpeta nueva.
 

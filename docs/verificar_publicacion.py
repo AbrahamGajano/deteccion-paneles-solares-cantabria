@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from paneles_solares.datos.inventario import CAPA_REVISION
 from paneles_solares.datos.tecnologia import ESCENARIOS, resumen_observado, ventanas_revisadas
 from paneles_solares.rutas import RAIZ, huella_archivo, ruta_proyecto
 
@@ -44,7 +45,7 @@ def horarias(carpeta, esperado, anio):
     return len(regional)
 
 
-def main(con_panel=True, carpeta=PUBLICACION):
+def main(con_panel=True, carpeta=PUBLICACION, panel_compartido=None):
     base = carpeta / "inventario.gpkg"
     detecciones = gpd.read_file(base, layer="detecciones").set_index("id_deteccion")
     municipios = gpd.read_file(base, layer="municipios").set_index("codigo")
@@ -55,7 +56,19 @@ def main(con_panel=True, carpeta=PUBLICACION):
     brutas = gpd.read_file(original, layer="detecciones").set_index("id_deteccion")
     assert detecciones.index.is_unique and set(detecciones.index) == set(brutas.index)
     assert shapely.equals_exact(detecciones.geometry.reindex(brutas.index).array, brutas.geometry.array, 0).all()
-    assert set(gpd.list_layers(base).name) == {"detecciones", "municipios", "cobertura_procesada"}
+    capas = {"detecciones", "municipios", "cobertura_procesada"}
+    revision = ficha.get("inferencia", {}).get("revision_manual")
+    if revision:
+        capas.add(CAPA_REVISION)
+        revisados = gpd.read_file(base, layer=CAPA_REVISION).set_index("tile_id")
+        previos = gpd.read_file(original, layer=CAPA_REVISION).set_index("tile_id").reindex(revisados.index)
+        assert revisados.index.is_unique and len(revisados) == revision["recortes"]
+        assert revisados.estado.eq(previos.estado).all()
+        assert revisados.anotacion_sha256.eq(previos.anotacion_sha256).all()
+        assert shapely.equals_exact(revisados.geometry.array, previos.geometry.array, 0).all()
+        assert set(detecciones.origen_deteccion).issubset({"manual", "unet"})
+        assert detecciones.origen_deteccion.eq(brutas.origen_deteccion.reindex(detecciones.index)).all()
+    assert set(gpd.list_layers(base).name) == capas
     historia = ficha["tecnologia"]
     assert huella_archivo(RAIZ / historia["manifiesto"]) == historia["sha256"]
 
@@ -102,8 +115,10 @@ def main(con_panel=True, carpeta=PUBLICACION):
     assert densidades.loc[~con_cobertura, "densidad_m2_km2"].isna().all()
     assert densidades.cobertura_pct.dropna().between(0, 100.00001).all()
     inclinada = pd.read_csv(carpeta / "resumen_inclinacion_2023.csv")
-    iguales(inclinada.groupby("origen").area_modulos_m2.sum(),
-            detalle.groupby("origen_geometria").area_modulos_estimada_m2.sum())
+    por_origen = inclinada.groupby("origen").area_modulos_m2.sum()
+    esperado = detalle.groupby("origen_geometria").area_modulos_estimada_m2.sum()
+    por_origen, esperado = por_origen.align(esperado, fill_value=0)
+    iguales(por_origen, esperado)
     orientada = pd.read_csv(carpeta / "resumen_orientacion_lidar_2023.csv").set_index("sector_geografico")
     iguales(orientada.area_horizontal_m2.sum(), regional["area_lidar_m2"])
     iguales(orientada.drop(index="Sin azimut").area_horizontal_m2.sum(), regional["area_azimut_lidar_m2"])
@@ -117,9 +132,8 @@ def main(con_panel=True, carpeta=PUBLICACION):
     if con_panel:
         archivo_panel = carpeta / "panel_indicadores.html"
         html = archivo_panel.read_text(encoding="utf8")
-        publicado = RAIZ / "docs/panel_indicadores.html"
-        if carpeta.resolve() == PUBLICACION and publicado.is_file():
-            assert huella_archivo(archivo_panel) == huella_archivo(publicado), "El HTML compartible está desactualizado"
+        if panel_compartido is not None:
+            assert huella_archivo(archivo_panel) == huella_archivo(panel_compartido), "El HTML compartible difiere de la campaña"
         carga = re.search(r'<script id="datos-panel" type="application/octet-stream">([A-Za-z0-9+/=]+)</script>', html)
         panel = json.loads(gzip.decompress(base64.b64decode(carga.group(1), validate=True)))
         assert panel["total"] == regional and len(panel["detecciones"]["features"]) == len(detecciones)
@@ -130,6 +144,11 @@ def main(con_panel=True, carpeta=PUBLICACION):
             iguales(tabla_panel.loc[densidades.index, campo].to_numpy(dtype=float), densidades[campo])
         assert panel["campanias"] == [2014, 2017, 2020, 2023]
         assert {f["properties"]["id_deteccion"] for f in panel["detecciones"]["features"]} == set(detecciones.index)
+        if revision:
+            assert len(panel["recortes_revisados"]["features"]) == revision["recortes"]
+            origenes = {f["properties"]["id_deteccion"]: f["properties"]["origen_deteccion"]
+                        for f in panel["detecciones"]["features"]}
+            assert origenes == detecciones.origen_deteccion.to_dict()
         manifiesto = pd.read_csv(RAIZ / historia["manifiesto"])
         revisados = manifiesto[manifiesto.revision_completa & manifiesto.estado.isin(["positiva", "ausente"])]
         assert set(panel["muestras"]) == set(revisados.ventana)
@@ -159,5 +178,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sin-panel", action="store_true")
     parser.add_argument("--campania", type=ruta_proyecto, default=PUBLICACION)
+    parser.add_argument("--panel-compartido", type=ruta_proyecto)
     args = parser.parse_args()
-    main(con_panel=not args.sin_panel, carpeta=args.campania)
+    if args.sin_panel and args.panel_compartido:
+        parser.error("--panel-compartido requiere verificar el panel")
+    main(con_panel=not args.sin_panel, carpeta=args.campania, panel_compartido=args.panel_compartido)

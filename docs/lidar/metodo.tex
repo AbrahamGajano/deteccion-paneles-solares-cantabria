@@ -11,11 +11,18 @@ En cada iteración RANSAC selecciona tres puntos distintos y construye la normal
 d_i=(\mathbf p_i-\mathbf c)\cdot\mathbf n.
 \]
 
-El consenso lo forman los puntos con \(\lvert d_i\rvert\leq\tau\). Con \(\tau=0{,}10\,\mathrm{m}\), un retorno del suelo a varios metros se excluye igual que uno a 0,20 m. Ambos cuentan al calcular la fracción de apoyo sobre todos los puntos interiores. Se conserva el plano con más puntos compatibles y se desempata por su menor distancia absoluta media. El ajuste utiliza 500 iteraciones y semilla 42 por defecto. El método de consenso procede de RANSAC \cite{ransac}.
+El consenso lo forman los puntos con \(\lvert d_i\rvert\leq\tau\), con \(\tau=0{,}10\,\mathrm{m}\). RANSAC permite buscar la superficie dominante en una ventana que también puede contener retornos de suelo u obstáculos. Los retornos que quedan fuera de la tolerancia se excluyen del ajuste final y cuentan en el denominador de la fracción de apoyo. Se conserva el plano con más puntos compatibles y se desempata por su menor distancia absoluta media. Se usan 500 iteraciones y semilla 42 por defecto para repetir la misma búsqueda. \cite{ransac}
 
 Los puntos compatibles del ganador se centran en su media. La normal del plano final es el vector singular derecho asociado al menor valor singular de la matriz centrada. Esta solución minimiza \(\sum_i d_i^2\) en ese conjunto con \(\|\mathbf n\|=1\). Se elige el signo con componente vertical positiva y se vuelve a contar el apoyo respecto al plano reajustado.
 
-Se exigen al menos 10 puntos compatibles, una fracción del \(75\,\%\) y dispersión horizontal mínima de 0,25 m en la dirección principal más estrecha. Esa dispersión es el menor valor singular de \(XY\) centrado dividido por \(\sqrt{N}\). Detecta casos en que una línea de retornos parece ajustar bien, pero deja mal determinada la superficie. La inclinación candidata queda limitada a \(75^\circ\). Se repite el ajuste con \(0{,}8\tau\), \(1{,}2\tau\) y una submuestra reproducible del \(80\,\%\). El criterio de estabilidad admite hasta \(3^\circ\) de variación angular y \(2\tau\) de separación en la posición de referencia.
+El ajuste interior tiene que superar tres comprobaciones.
+
+\begin{itemize}
+\setlength{\itemsep}{.12em}
+\item \textbf{Apoyo.} Al menos 10 puntos compatibles y un 75\,\% de los retornos interiores dentro de la tolerancia. Se exige que una parte mayoritaria de la huella sostenga el plano.
+\item \textbf{Forma.} Dispersión horizontal mínima de 0,25 m en la dirección más estrecha, calculada como el menor valor singular de \(XY\) centrado dividido por \(\sqrt{N}\). Así se descartan alineaciones de puntos que dejan mal determinada la superficie. La inclinación candidata se limita a \(75^\circ\).
+\item \textbf{Estabilidad.} Se repite el ajuste con \(0{,}8\tau\), \(1{,}2\tau\) y una submuestra reproducible del 80\,\%. Se admiten hasta \(3^\circ\) de variación angular y \(2\tau\) de separación en la posición de referencia. La prueba comprueba la sensibilidad a esos cambios concretos en los datos.
+\end{itemize}
 
 \subsection{Búsqueda del faldón exterior}
 
@@ -30,7 +37,7 @@ Para aceptar la estimación, el fragmento exterior también debe superar la prue
 P_{90}\!\left(\bigl|(\mathbf p_j-\mathbf c_e)\cdot\mathbf n_e\bigr|\right)
 \leq 0{,}30\,\mathrm{m},
 \]
-donde \(\mathbf p_j\) recorre los puntos compatibles del interior. La primera condición compara la dirección de los planos. La segunda comprueba que sus superficies estén próximas. El percentil 90 permite que unos pocos puntos queden más alejados. Cuando la evidencia es insuficiente, se conserva el motivo y la inclinación estimada queda vacía. El resumen de ajuste guarda 30° como valor predeterminado de diagnóstico. El cálculo energético aplica el supuesto propio de cada escenario a esos casos.
+donde \(\mathbf p_j\) recorre los puntos compatibles del interior. La primera condición compara la dirección de los planos. La segunda comprueba que sus superficies estén próximas. El percentil 90 tolera algunos puntos alejados. Cuando falla una de las pruebas, se registra el motivo y la inclinación medida queda vacía. El resumen de ajuste conserva \(30^\circ\) como referencia de diagnóstico. Al calcular la energía se aplica la regla de geometría descrita en la sección de superficie de módulos.
 
 \subsection{Inclinación y azimut}
 

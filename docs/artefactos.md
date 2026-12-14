@@ -1,5 +1,21 @@
 # Artefactos de la publicación de 2023
 
+## Campaña revisada de 2023
+
+El inventario vigente está en `runs/campanias/2023/kaggle-2026-12-12-final/`. Su GeoPackage contiene las detecciones, la cobertura procesada, los recortes revisados y los indicadores municipales. En `detecciones`, el campo `origen_deteccion` identifica si la huella procede de LabelMe o de U-Net. [Visor compartible](panel_indicadores.html)
+
+Los paquetes están disponibles en GitHub. Se extraen en la raíz del repositorio. Si quieres comprobar que un ZIP se descargó entero, puedes comparar su huella digital con la de `SHA256SUMS.txt`. [Descargas de v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0)
+
+| Paquete | Contenido |
+| --- | --- |
+| `cantabria-2023-corregida-resultados.zip` | Inventario en GeoPackage, visor, 15 gráficas, CSV, series horarias y procedencia. |
+| `cantabria-2023-corregida-entradas.zip` | Predicciones automáticas, inventario con revisión manual, anotaciones originales aplicadas, pesos y evaluación, ajustes LiDAR y anotaciones históricas. |
+| `cantabria-2023-corregida-cache-pvgis.zip` | 4.138 respuestas mensuales y horarias para reproducir los cálculos de la campaña. |
+
+El ajuste LiDAR del ZIP se vincula por SHA-256 al GeoPackage revisado. Para regenerar los cálculos de cubierta con ese GeoPackage, conserva también `data/geografia/catastro/edificios_cantabria.gpkg`. Para reproducir la inferencia desde cero se necesitan las ortofotos y el índice locales. [Comandos de la campaña revisada](guia.md#recalcular-cantabria-2023-con-revisión-manual)
+
+## Entrega original v0.1.0
+
 | Descarga | Uso | Procedencia |
 | --- | --- | --- |
 | `cantabria-v0.1.0-documentacion.zip` | Panel portable, análisis y documentación. | Entrega original del proyecto. |
@@ -11,7 +27,7 @@
 | `cantabria-v0.1.0-modelos-yolo.zip` | Reutilizar la selección por discrepancias y el flujo YOLO. | YOLO11n y YOLO11s entrenados en Cantabria con sus fichas SHA-256 y CSV conservados. GitHub muestra la huella del ZIP. |
 | `cantabria-v0.1.0-SHA256SUMS.txt` | Comprobar la integridad de las descargas de la publicación U-Net. | SHA-256 del inventario y los ZIP de resultados, entradas, modelos U-Net y DeepLab y caché. |
 
-Descarga solo los archivos que correspondan a tu objetivo. Los ZIP reproducen la estructura del repositorio. La release conserva la documentación original. [Artefactos en GitHub](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.1.0)
+Los ZIP de entradas, resultados, caché y modelos reproducen la estructura del repositorio. La release conserva los PDF de la entrega original. La versión revisada de los documentos se consulta en este directorio. [Artefactos en GitHub](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.1.0) · [Índice de documentación](README.md)
 
 ## Entradas locales y regeneración
 
@@ -25,8 +41,12 @@ Descarga solo los archivos que correspondan a tu objetivo. Los ZIP reproducen la
 | `data/datasets/seguimiento/seguimiento.sqlite` y `images/AAAA/` | Base del antiguo visor y PNG de trabajo extraídos de los servicios cartográficos. Sirven para generar colas de LabelMe. Se conservan localmente. |
 | `data/pool`, `data/datasets/unet` y `data/datasets/yolo` | Colección revisada y particiones de aprendizaje. Los módulos de etiquetado y sincronización materializan las divisiones desde el pool original. El CSV publicado enumera la división existente de cada PNG. |
 | `data/pnoa/` | Ortofotos fuente del IGN/CNIG y del Gobierno de Cantabria. Se usan al inferir, georreferenciar las reservas del dataset antiguo y regenerar el recorte de Comillas. |
-| `runs/cache_pvgis/` | Respuestas del JRC. El archivo publicado contiene las referencias mensuales y horarias usadas para el inventario. Algunas figuras de la memoria usan además cuatro consultas horarias de Piélagos y sus propias entradas locales. |
+| `runs/cache_pvgis/` | Respuestas del JRC. El ZIP de caché incluye las referencias mensuales y horarias del inventario. El gráfico de Piélagos del análisis usa además cuatro consultas horarias que se conservan en la caché local. |
 
-El verificador se ejecuta con el inventario final, el ZIP de resultados y el ZIP de entradas. `docs/generar_figuras.py --campania CARPETA --solo-tablas` produce los CSV de densidad, inclinación, orientación y sensibilidad desde una publicación recalculada. Generar los PDF y todas sus figuras requiere las ortofotos y cachés adicionales. [Guía del flujo regional](guia.md)
+## Qué hace falta para cada tarea
 
-El empaquetado puede repetirse con `python docs/preparar_release.py --salida outputs/publicacion` desde una copia que disponga de los resultados originales, la caché y los modelos. El archivo `particiones_unet_locales.csv` describe el dataset conservado al empaquetar. Los pesos históricos preceden a la ficha de entrenamiento actual y el listado de particiones documenta la copia disponible. Las nuevas ejecuciones incluyen huellas de sus entradas.
+- **Verificar la publicación original.** Usa el GeoPackage final y extrae los ZIP de entradas y resultados en el repositorio. [Comandos de verificación](../README.md#reproducir-la-publicación)
+- **Recalcular las salidas.** Añade la caché de PVGIS. La opción `--solo-tablas` de `generar_figuras.py` completa los CSV de densidad, inclinación, orientación y sensibilidad para la publicación recalculada. [Comandos de recálculo](../README.md#reproducir-la-publicación)
+- **Compilar los PDF.** Los LaTeX, las figuras y las cifras generadas que ya están en el repositorio bastan para compilar. Regenerar las figuras desde sus entradas también requiere los PNG históricos, la ortofoto del recorte de Comillas y la caché de Piélagos. [Compilación y figuras](guia.md#figuras-y-pdf)
+
+`python docs/preparar_release.py --salida outputs/publicacion` empaqueta el GeoPackage, las entradas, los resultados, la caché y los modelos desde una copia local que disponga de ellos. El ZIP de documentación de la entrega original fue un artefacto aparte. El archivo `particiones_unet_locales.csv` describe la copia del conjunto de datos disponible al empaquetar. Para asociar un entrenamiento nuevo a sus entradas, consulta las huellas de las particiones en su ficha.

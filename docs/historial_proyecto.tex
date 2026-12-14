@@ -1,75 +1,48 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage[a4paper,margin=2.15cm]{geometry}
-\usepackage{booktabs}
+\usepackage{lmodern}
+\usepackage[spanish]{babel}
+\usepackage[a4paper,margin=2.1cm]{geometry}
 \usepackage[hidelinks]{hyperref}
 
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.4em}
-\renewcommand{\tablename}{Tabla}
+\setlength{\parskip}{0.45em}
 \urlstyle{same}
-
-\title{Evolución del proyecto de detección\\fotovoltaica en Cantabria}
-\author{}
-\date{Noviembre de 2026}
+\raggedbottom
 
 \begin{document}
-\input{resultados_2023.tex}
-\maketitle
+\begin{center}
+{\LARGE Detección fotovoltaica en Cantabria\par}
+\smallskip
+{\large Historial del proyecto\par}
+\medskip
+{\small Diciembre de 2026}
+\end{center}
 
-El trabajo empezó como una prueba para localizar paneles solares en ortofotos de Cantabria. A la detección se añadieron una revisión de vuelos anteriores, el ajuste de pendientes y orientaciones con LiDAR y una estimación energética. Este documento recoge las pruebas que motivaron esos cambios y los resultados intermedios que quedaron registrados.
+El proyecto empezó como una prueba para localizar paneles en ortofotos. Las primeras revisiones mostraron que también hacía falta dibujar bien los contornos para medir la superficie que ocupaban. Esa decisión guio tanto el etiquetado como la elección del modelo.
 
-\section{Del detector francés a las etiquetas locales}
+\section*{De una primera prueba a un modelo local}
 
-El primer ensayo reutilizó un YOLO entrenado con ejemplos franceses. El mAP50 pasó de 0,787 en la validación francesa a 0,257 en el test local. El mAP50--95 pasó de 0,468 a 0,149. Los valores se conservaron en la memoria anterior y la evaluación original ya no está disponible. Se refieren al detector inicial, mientras que las comparaciones de superficie posteriores se hacen por píxel. El ensayo motivó el etiquetado en Cantabria. Las diferencias de resolución, aspecto de las cubiertas y condiciones de captura eran explicaciones posibles, sin evidencia para aislar una de ellas.
+El primer detector era un YOLO entrenado con imágenes francesas. Al aplicarlo en Cantabria, perdió rendimiento en el test local. A partir de ahí se trabajó con ortofotos cántabras de 2023 y se dibujaron paneles en LabelMe. Se guardaron también recortes confirmados sin paneles, incluidos ejemplos de cubiertas con aspecto parecido.
 
-Las ortofotos PNOA de 2023 sirvieron de referencia. Con LabelMe se dibujaron polígonos de paneles y se guardaron también imágenes revisadas sin paneles. El mismo conjunto de anotaciones se convirtió en máscaras para U-Net y en etiquetas de segmentación para YOLO. La selección incluyó imágenes aleatorias y ejemplos difíciles, entre ellos naves y cubiertas oscuras. Se reservó un test de 988 teselas, con 31 positivas.
+Se compararon varias segmentaciones con las mismas imágenes de test. La U-Net con ResNet34 dio un mejor equilibrio entre el contorno recuperado y el error de superficie. Más adelante se probó DeepLabV3+ y se afinó la U-Net con más ejemplos. Los dos candidatos obtenían un Dice inferior y dejaban más superficie sin recuperar en la comparación local, por lo que se mantuvieron los pesos de referencia.
 
-Se compararon un YOLO11s local y dos versiones de U-Net. Se eligió la U-Net con codificador ResNet34 porque recuperaba más superficie que su versión anterior y su sesgo de área era menor que el de las otras alternativas. YOLO recuperaba más píxeles positivos, con más píxeles de fondo marcados como panel. La tabla \ref{tab:modelos} incorpora también los ensayos de noviembre sobre el mismo test.
+\section*{Revisión de los vuelos anteriores}
 
-\begin{table}[htbp]
-\centering
-\caption{Evaluaciones por píxel en las mismas 988 teselas del test local.}
-\label{tab:modelos}
-\begin{tabular}{lrrrr}
-\toprule
-Modelo & Dice & IoU & Exhaustividad & Sesgo de área \\
-\midrule
-YOLO11s local & 0,7292 & 0,5739 & 0,8658 & \(+37{,}45\,\%\) \\
-U-Net anterior & 0,7944 & 0,6589 & 0,7193 & \(-18{,}89\,\%\) \\
-U-Net ResNet34 elegida & 0,8560 & 0,7482 & 0,8237 & \(-7{,}54\,\%\) \\
-DeepLabV3+ ResNet50 & 0,8391 & 0,7228 & 0,7893 & \(-11{,}86\,\%\) \\
-U-Net ResNet34 afinada & 0,8360 & 0,7182 & 0,7815 & \(-13{,}05\,\%\) \\
-\bottomrule
-\end{tabular}
-\end{table}
+Para reconstruir lo visible en 2014, 2017 y 2020 se buscaron emplazamientos a partir de la ortofoto de 2023 y se volvió a los mismos lugares en los vuelos anteriores. Al cambiar de ortofoto se observaban saltos y omisiones en las detecciones. Los contornos de esos recortes se dibujaron a mano y se guardaron con su posición. De ahí sale el seguimiento por lugares que se puede consultar en el visor.
 
-\section{Vuelos históricos y ampliación regional}
+\section*{Del seguimiento a la cobertura regional}
 
-\paragraph{Anotación de vuelos anteriores.}
-Se revisaron manualmente recortes de 2014, 2017 y 2020. El manifiesto vigente registra \RecortesHistoricos{} revisiones sobre 653 ventanas georreferenciadas, con \PositivosHistoricos{} positivos y \AusenciasHistoricas{} ausencias anotadas. Se conservaron las ortofotos de trabajo, los dibujos y su georreferencia. Un ensayo auxiliar con imágenes de 2024 quedó fuera del estudio por la calidad de las ortofotos para esta comparación. Las campañas de estudio son 2014, 2017, 2020 y 2023.
+La búsqueda de 2023 se amplió desde una selección que se apoyaba en edificios hasta toda la ortofoto disponible en el ámbito procesado. Así se incluyeron también paneles en aparcamientos y suelo abierto. Se usaron las máscaras regionales para medir la superficie y se recurrió al LiDAR para estimar la pendiente y el rumbo cuando la nube de puntos daba apoyo suficiente. Sobre esa geometría se incorporaron la estimación energética con PVGIS y los perfiles horarios.
 
-\paragraph{Ampliación a la cobertura regional.}
-La primera selección de teselas se apoyaba en edificios. El índice regional pasó a incluir la superficie disponible fuera de ellos y a usar las huellas CBT23/LULC23 y el parcelario de 2023 como contexto. Así se conservaron, por ejemplo, detecciones en aparcamientos o suelo abierto. Tras recuperar el avance completo en noviembre, se publicaron 957\,468 teselas de 65 hojas y 18\,868 componentes detectados. Cada componente representa un polígono de la segmentación.
+\section*{La revisión manual entra en el inventario}
 
-\paragraph{Del seguimiento al inventario completo.}
-La primera estimación usó un subconjunto de emplazamientos seleccionados para el seguimiento. De allí salían las 15,21 ha de 2023, que quedaron retiradas como base de cualquier total de la publicación. La entrega actual agrega todas las máscaras U-Net de la zona procesada en 2023 (\AreaHorizontalHa{} ha horizontales). En cada vuelo anterior agrega la superficie anotada de sus propios recortes. Así se conservan los originales y se distingue el alcance de cada total.
+La revisión de cada recorte permitió corregir contornos, quitar falsos positivos y dibujar paneles omitidos. En diciembre de 2026 se evaluó un nuevo modelo de Kaggle sobre las mismas 988 teselas del test local. Su Dice subió de \(0{,}856\) a \(0{,}878\). Después se pasó por toda Cantabria y se guardó esa predicción para poder compararla.
 
-\section{Geometría LiDAR y estimación energética}
+El inventario vigente aplica 12\,198 recortes confirmados. En ellos mandan las etiquetas manuales, también cuando se confirmó que no había paneles. En el resto se usa la nueva U-Net. Se ajustó el LiDAR sobre estas huellas y se recalcularon el área, la potencia, la energía y el visor.
 
-La primera estimación usó ángulos supuestos. Para aproximarse a la geometría real se descargaron las hojas LiDAR necesarias y se desarrollaron visores de ortofoto, nube y planos. Los casos con retornos del suelo, varias vertientes o estructuras elevadas motivaron la comprobación de apoyo en un faldón exterior. La estimación vigente aplica los ajustes aceptados sobre el \LidarPct\% de la superficie horizontal detectada y usa referencias de soporte para los demás casos. Después se incorporaron PVGIS y las series horarias.
-
-\section{Últimos ensayos y entrega}
-
-En la primera comparación, el conjunto exportado tenía 3\,034 imágenes de entrenamiento y 744 de validación. Después se incorporaron 60 ejemplos históricos sin paneles a entrenamiento y se revisó una selección de mil imágenes más. El conjunto exportado al cierre tenía 3\,238 imágenes de entrenamiento, 992 de validación y las mismas 988 de test. En Kaggle se probó DeepLabV3+ con ResNet50 y se afinó la U-Net. La última fila de la tabla \ref{tab:modelos} corresponde al afinado. Los dos ensayos obtuvieron menor Dice y mayor subestimación de área que la U-Net original en el test local. Por ello, el flujo de campaña conserva como referencia los pesos originales.
-
-Las revisiones del proyecto comprobaron la rejilla de 15 cm, la reproducción de las máscaras y la conservación de la unión planimétrica. Identificaron falsos positivos y omisiones. Se retiró una exclusión particular por recintos y se documentaron esos casos como evidencia de validación. El contraste con REE e IDAE se mantuvo como contexto de la potencia y producción registradas.
-
-La entrega final agrupa por separado las observaciones manuales de cada vuelo, estima la energía de 2023 sobre toda la zona procesada y usa las coincidencias históricas como evidencia previa para sus escenarios tecnológicos. El visor conserva la exploración cartográfica y permite comparar el mismo sitio entre campañas. La memoria técnica justifica las decisiones y el análisis visual recoge cifras y aplicaciones.
-
-\section*{Trazabilidad}
-
-Los resultados de evaluación se guardan en \path{runs/evaluacion/}. La memoria técnica desarrolla las fuentes y el método. La entrega regional, su procedencia y los ajustes LiDAR se reproducen siguiendo la guía del repositorio. El visor compartible está en \path{docs/panel_indicadores.html}.
+\medskip
+La memoria técnica recoge la evaluación de los modelos y los criterios de cálculo. El análisis presenta las cifras de la publicación de 2023 y las observaciones de los vuelos anteriores.
 
 \end{document}
