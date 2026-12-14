@@ -5,10 +5,14 @@ import json
 import subprocess
 import sys
 
-from paneles_solares.datos.inventario import leer_inventario, publicar_geopackage
+import geopandas as gpd
+
+from paneles_solares.datos.inventario import CAPA_REVISION, area_en_edificios, leer_inventario, publicar_geopackage
 from paneles_solares.datos.tecnologia import referencias_previas
 from paneles_solares.geografia.ortofotos import comprobar_metadatos
-from paneles_solares.rutas import EDIFICIOS_CATASTRO, RAIZ, carpeta_ejecucion, pesos_unet_activos, ruta_proyecto
+from paneles_solares.rutas import (
+    EDIFICIOS_CATASTRO, RAIZ, carpeta_ejecucion, huella_archivo, pesos_unet_activos, ruta_proyecto,
+)
 from paneles_solares.visualizacion.estimar_energia import (
     CACHE, DENSIDAD_REFERENCIA, PERDIDAS, estimar, magnitudes_salida, preparar_energia, publicar,
 )
@@ -43,8 +47,13 @@ def recalcular_lidar(args, archivo):
     if args.anio != 2023:
         raise ValueError("El catálogo de descargas configurado corresponde al LiDAR de 2023")
     lidar = args.salida / "lidar"
+    complemento = []
     if args.preparacion_lidar:
         preparacion, recortes = args.preparacion_lidar
+        if args.completar_lidar:
+            nuevas = completar_recortes(archivo, preparacion, recortes, lidar)
+            if nuevas:
+                complemento = ["--complemento", *nuevas]
     else:
         preparacion, recortes = lidar / "preparacion", lidar / "recortes"
         ejecutar("paneles_solares.lidar.preparar_recortes", "--paneles", archivo, "--salida", preparacion)
@@ -53,8 +62,32 @@ def recalcular_lidar(args, archivo):
     resumen = lidar / "ajustes.csv"
     ejecutar("paneles_solares.lidar.regional", "--inventario", archivo, "--preparacion", preparacion,
              "--recortes", recortes, "--salida", resumen, "--anio", 2023, "--inicio-lidar", "2023-09",
-             "--fin-lidar", "2023-12")
+             "--fin-lidar", "2023-12", *complemento)
     return resumen
+
+
+def completar_recortes(archivo, preparacion, recortes, lidar):
+    """Descarga contextos para las huellas sin una ventana completa reutilizable."""
+    from paneles_solares.lidar.preparar_recortes import (
+        MARGEN, cargar_paneles, consultar_hojas, crear_recortes, guardar_preparacion, relacionar_hojas,
+    )
+    from paneles_solares.lidar.preparar_revision import inventariar_casos
+    from paneles_solares.lidar.regional import asignar_ventanas
+
+    paneles = cargar_paneles(archivo, "detecciones", 2023)
+    reutilizadas = asignar_ventanas(paneles, inventariar_casos(preparacion, recortes))
+    pendientes = paneles.drop(index=[i for i, _ in reutilizadas])
+    print(f"Contexto LiDAR reutilizable: {len(reutilizadas)}; pendiente: {len(pendientes)}", flush=True)
+    if pendientes.empty:
+        return None
+    ventanas = crear_recortes(pendientes, MARGEN)
+    hojas = consultar_hojas()
+    relaciones = relacionar_hojas(ventanas, hojas)
+    destino, nubes = lidar / "preparacion", lidar / "recortes"
+    guardar_preparacion(pendientes, ventanas, hojas, relaciones, destino)
+    ejecutar("paneles_solares.lidar.descargar_recortar", "--limite", 0, "--preparacion", destino,
+             "--salida", nubes, "--temporales", lidar / "temporales", "--informes", lidar / "descarga")
+    return destino, nubes
 
 
 def main():
@@ -75,6 +108,7 @@ def main():
     lidar.add_argument("--recalcular-lidar", action="store_true", help="Obtiene y ajusta el LiDAR de 2023")
     parser.add_argument("--preparacion-lidar", nargs=2, type=ruta_proyecto,
                         metavar=("VENTANAS", "RECORTES"), help="Reutiliza nubes locales al recalcular")
+    parser.add_argument("--completar-lidar", action="store_true", help="Descarga los recortes que falten")
     parser.add_argument("--densidad-kwp-m2", type=float, default=DENSIDAD_REFERENCIA,
                         help="Densidad STC de referencia (0,20 kWp/m²)")
     parser.add_argument("--anotaciones-historicas", type=ruta_proyecto,
@@ -91,6 +125,8 @@ def main():
         parser.error("--bbox y --metadatos-ortofoto requieren --ortofotos")
     if args.preparacion_lidar and not args.recalcular_lidar:
         parser.error("--preparacion-lidar requiere --recalcular-lidar")
+    if args.completar_lidar and not args.preparacion_lidar:
+        parser.error("--completar-lidar requiere --preparacion-lidar")
     if args.recalcular_lidar and args.anio != 2023:
         parser.error("El catálogo automático de LiDAR corresponde a 2023")
     if args.ortofotos and not args.metadatos_ortofoto:
@@ -105,6 +141,14 @@ def main():
     if args.salida.resolve() == archivo.parent.resolve():
         parser.error("Usa una salida independiente de la carpeta que contiene la inferencia")
     detecciones, municipios, cobertura, registro = leer_inventario(archivo, args.anio)
+    recortes = gpd.read_file(archivo, layer=CAPA_REVISION) if "revision_manual" in registro else None
+    if recortes is not None and "area_en_edificios_m2" not in detecciones:
+        catastro = ruta_proyecto(registro.get("catastro", EDIFICIOS_CATASTRO))
+        if registro.get("catastro_sha256") and huella_archivo(catastro) != registro["catastro_sha256"]:
+            raise ValueError("El catastro difiere del usado en el inventario")
+        print("Calculando el área de las huellas sobre edificios…", flush=True)
+        edificios = gpd.read_file(catastro, layer="edificios", columns=[], bbox=tuple(detecciones.total_bounds))
+        detecciones["area_en_edificios_m2"] = area_en_edificios(detecciones, edificios)
     referencias, tecnologia = (None, None) if args.anotaciones_historicas is None else referencias_previas(
         args.anotaciones_historicas, args.anio, detecciones.crs,
     )
@@ -128,11 +172,11 @@ def main():
     procedencia = json.loads((args.salida / "procedencia.json").read_text(encoding="utf-8"))
     cartografia = municipios[["codigo", "geometry"]].merge(resumen, on="codigo", how="outer", validate="one_to_one")
     indicadores = tabla.groupby("id_deteccion")[magnitudes_salida(tabla)].sum()
-    publicar_geopackage(args.salida / "inventario.gpkg", cobertura, detecciones, indicadores, cartografia)
+    publicar_geopackage(args.salida / "inventario.gpkg", cobertura, detecciones, indicadores, cartografia, recortes)
     if not args.sin_panel:
         huellas = detecciones.join(indicadores, on="id_deteccion", validate="one_to_one")
         crear_panel(args.salida, saldo, resumen, mensual, municipios, huellas, procedencia, meteorologia,
-                    cobertura=cobertura)
+                    cobertura=cobertura, recortes=recortes)
     print(json.dumps(saldo, ensure_ascii=False), flush=True)
 
 

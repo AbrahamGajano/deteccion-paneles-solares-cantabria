@@ -14,6 +14,9 @@ import shapely
 from paneles_solares.rutas import MUNICIPIOS_CANTABRIA
 
 
+CAPA_REVISION = "recortes_revisados"
+
+
 def superficies_cubiertas(geometrias, cobertura) -> list[float]:
     """Mide la cobertura por unidad limitando cada intersección a su entorno."""
     superficies = []
@@ -38,8 +41,20 @@ def densidad_municipal(municipios, cobertura):
     )
 
 
-def publicar_geopackage(destino, cobertura, detecciones, indicadores, municipios):
-    """Escribe las mismas huellas de inferencia con indicadores añadidos."""
+def area_en_edificios(detecciones, edificios):
+    """Calcula el solape con la unión de edificios, sin duplicar áreas compartidas."""
+    indice = edificios.sindex
+    interiores = []
+    for geometria in detecciones.geometry:
+        posiciones = indice.query(geometria, predicate="intersects")
+        interiores.append(geometria.intersection(edificios.geometry.iloc[posiciones].union_all()).area)
+    return pd.Series(interiores, index=detecciones.index, dtype=float).clip(
+        lower=0, upper=detecciones.geometry.area,
+    )
+
+
+def publicar_geopackage(destino, cobertura, detecciones, indicadores, municipios, recortes=None):
+    """Escribe las huellas de entrada con indicadores y cobertura de revisión."""
     huellas = detecciones.join(indicadores, on="id_deteccion", validate="one_to_one")
     with TemporaryDirectory(dir=destino.parent) as temporal:
         archivo = Path(temporal) / destino.name
@@ -47,6 +62,8 @@ def publicar_geopackage(destino, cobertura, detecciones, indicadores, municipios
         gpd.GeoDataFrame(geometry=[cobertura], crs=detecciones.crs).to_file(
             archivo, layer="cobertura_procesada", index=False)
         municipios.to_file(archivo, layer="municipios", index=False)
+        if recortes is not None:
+            recortes.to_file(archivo, layer=CAPA_REVISION, index=False)
         archivo.replace(destino)
 
 

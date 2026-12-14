@@ -202,8 +202,12 @@ const nombres = new Map(DATOS.tablas.map(m => [m.codigo, m]));
 const muestras = Object.entries(DATOS.muestras);
 const detecciones = DATOS.detecciones.features;
 const porId = new Map(detecciones.map((f, i) => [f.properties.id_deteccion, i]));
-const fuentes = {positiva: "Paneles anotados", ausente: "Ausencia anotada", modelo: "Segmentación U-Net"};
+const fuentes = {positiva: "Paneles anotados", ausente: "Ausencia anotada",
+  modelo: DATOS.recortes_revisados ? "Inventario regional" : "Segmentación U-Net"};
 const coloresFuente = {positiva: "#21aaff", ausente: "#c8d4dd", modelo: "#ffb934"};
+const fuenteHuella = p => p.origen_deteccion === "manual" ? "LabelMe" : "U-Net";
+const colorHuella = p => coloresFuente[p.origen_deteccion === "manual" ? "positiva" : "modelo"];
+let ventanasRegionales;
 const urlOrtofoto = anio => {
   const servicio = DATOS.ortofotos[anio];
   return servicio ? servicio + "/tile/{z}/{y}/{x}" : "";
@@ -362,6 +366,13 @@ function dibujarDetalle() {
   const verMascaras = salida("ver-mascaras").checked;
   const verPuntos = salida("ver-puntos").checked;
   if (campania() === oficial) {
+    if (DATOS.recortes_revisados && zoom >= 15 && salida("ver-ventanas").checked) {
+      ventanasRegionales ??= L.geoJSON(DATOS.recortes_revisados, {
+        pane: "contexto", renderer: L.canvas({pane: "contexto"}), interactive: false,
+        style: f => ({color: coloresFuente[f.properties.estado], weight: 1.4, dashArray: "5 4", fillOpacity: .05})
+      });
+      ventanasRegionales.addTo(marcosMapa);
+    }
     if (zoom >= 12 && (verPuntos || verMascaras)) {
       const formas = [];
       for (const [i, coord] of DATOS.puntos.entries()) {
@@ -371,12 +382,12 @@ function dibujarDetalle() {
         if (municipal() && municipal() !== p.codigo) continue;
         if (verMascaras && zoom >= 16) formas.push(f);
         if (verPuntos && (zoom < 16 || !verMascaras)) {
-          punto(coord, coloresFuente.modelo, puntosMapa, "U-Net · " + numero.format(p.area_m2) + " m²",
+          punto(coord, colorHuella(p), puntosMapa, fuenteHuella(p) + " · " + numero.format(p.area_m2) + " m²",
                 () => seleccionar("modelo", p.id_deteccion));
         }
       }
       L.geoJSON(formas, {pane: "mascaras", bubblingMouseEvents: false,
-        style: {color: coloresFuente.modelo, weight: 1.6, fillOpacity: .36},
+        style: f => ({color: colorHuella(f.properties), weight: 1.6, fillOpacity: .36}),
         onEachFeature: (f, capa) => capa.on("click", () => seleccionar("modelo", f.properties.id_deteccion, false))
       }).addTo(mascarasMapa);
     }
@@ -459,7 +470,7 @@ function mostrarRecortes(muestra) {
     if (dato) marco.append(svgMascara(dato));
     caja.append(marco);
     const estado = !dato ? (anio === oficial ? "Recorte sin cobertura completa de inferencia" : "Sin revisión manual") :
-      dato.estado === "modelo" && !dato.area ? "Sin máscara U-Net en el recorte" : fuentes[dato.estado];
+      dato.estado === "modelo" && !dato.area ? "Sin huellas en el recorte" : fuentes[dato.estado];
     caja.append(etiqueta("p", estado + (dato?.area ? " · " + numero.format(dato.area) + " m² en el recorte" : ""), "nota"));
     recortes.append(caja);
   }
@@ -481,7 +492,7 @@ function mostrarFicha() {
     for (const anio of DATOS.campanias) {
       const dato = muestra.anios[anio];
       const texto = !dato ? "Sin revisión registrada" :
-        anio === oficial && !dato.area ? "Sin máscara U-Net en el recorte" : fuentes[dato.estado];
+        anio === oficial && !dato.area ? "Sin huellas en el recorte" : fuentes[dato.estado];
       lista.append(etiqueta("li", anio + " · " + texto));
     }
     ficha.append(lista, etiqueta("p", "Un positivo acredita presencia en el vuelo. Una ausencia anotada se refiere al recorte revisado.", "nota"));
@@ -494,7 +505,8 @@ function mostrarFicha() {
   const i = porId.get(seleccion.id);
   const p = detecciones[i].properties;
   ficha.append(etiqueta("h4", nombres.get(p.codigo)?.municipio || "Cantabria"),
-    etiqueta("p", p.id_deteccion, "identificador"), etiqueta("p", numero.format(p.area_m2) + " m² de máscara U-Net"));
+    etiqueta("p", p.id_deteccion, "identificador"),
+    etiqueta("p", numero.format(p.area_m2) + " m² · " + fuenteHuella(p)));
   if (p.potencia_kwp != null) {
     ficha.append(etiqueta("p", numero.format(p.potencia_kwp) + " kWp de referencia · " +
       numero.format(p.produccion_kwh) + " kWh/año de climatología."));
@@ -553,7 +565,8 @@ function registros() {
       const usos = usoPorDeteccion.get(p.id_deteccion) || [];
       if ((codigo && codigo !== p.codigo) || !acepta(p.id_deteccion, nombre) ||
           (uso === "sin-uso" && usos.length) || (uso && uso !== "sin-uso" && !usos.includes(uso))) return [];
-      return [{id: p.id_deteccion, nombre, tipo: "modelo", detalle: usos.join(" · ") || "Segmentación U-Net", area: p.area_m2}];
+      return [{id: p.id_deteccion, nombre, tipo: "modelo", fuente: fuenteHuella(p),
+        detalle: usos.join(" · ") || fuenteHuella(p), area: p.area_m2}];
     });
   }
   const filtro = salida("estado-registro").value;
@@ -626,7 +639,7 @@ function mostrarRegistros(recalcular = true) {
 
 function descargarSeleccion() {
   const filas = [["campania", "id", "municipio", "fuente", "observacion_o_uso", "area_mascara_m2"],
-    ...seleccionFiltrada.map(r => [campania(), r.id, r.nombre, r.tipo === "modelo" ? "U-Net" : "LabelMe", r.detalle, r.area])];
+    ...seleccionFiltrada.map(r => [campania(), r.id, r.nombre, r.fuente || "LabelMe", r.detalle, r.area])];
   const csv = filas.map(r => r.map(v => '"' + String(v).replaceAll('"', '""') + '"').join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\ufeff", csv], {type: "text/csv;charset=utf-8"}));
   const enlace = document.createElement("a");
@@ -663,16 +676,17 @@ function actualizar(centrado = false) {
   salida("filtro-comun").hidden = regional || vuelosManuales.length < 2;
   salida("filtro-uso").hidden = !regional || !contexto.edificios;
   salida("ver-contexto").disabled = !usaContexto;
-  salida("ver-ventanas").disabled = regional;
+  salida("ver-ventanas").disabled = regional && !DATOS.recortes_revisados;
   salida("escala").hidden = !regional;
   leyenda();
   salida("alcance").textContent = regional
-    ? (t.alcance === "prueba" ? `${anio} · Área de prueba segmentada con U-Net.` : `${anio} · Total de la zona procesada con U-Net. El municipio filtra el mapa y los registros.`)
+    ? `${anio} · ${t.alcance === "prueba" ? "Área de prueba" : "Zona procesada"} con U-Net${DATOS.recortes_revisados ? " y revisión manual" : ""}. El municipio filtra el mapa y los registros.`
     : DATOS.historico[anio] ? `${anio} · Total de la muestra manual de esta campaña. La revisión cubre únicamente los recortes. Las campañas históricas carecen de un total regional y de un cálculo de potencia o energía.`
       : `${anio} · Ortofoto disponible en línea. Esta publicación no incluye las anotaciones de la campaña.`;
   actualizarTotalesCampania(anio);
   salida("leyenda").textContent = regional
-    ? "Ámbar: U-Net. Los puntos aparecen desde zoom 12 y las máscaras desde 16. El borde violeta muestra el contexto cartográfico asociado."
+    ? "Ámbar: U-Net. " + (DATOS.recortes_revisados ? "Azul: anotación manual. Marco gris: ausencia anotada. " : "") +
+      "Los puntos aparecen desde zoom 12 y las máscaras desde 16. El borde violeta muestra el contexto cartográfico asociado."
     : "Azul: paneles anotados. Gris: ausencia anotada. Marco discontinuo: recorte revisado. Amplía para ver las máscaras y abre un recorte para comparar vuelos.";
   if (!regional && seleccion?.tipo === "modelo") seleccion = null;
   actualizarFondo();

@@ -9,7 +9,7 @@ import pandas as pd
 from shapely import box
 from pyproj import CRS
 
-from paneles_solares.datos.inventario import densidad_municipal
+from paneles_solares.datos.inventario import area_en_edificios, densidad_municipal
 from paneles_solares.datos.tecnologia import aplicar_tecnologia, fracciones_previas, referencias_previas, resumen_observado
 from paneles_solares.rutas import huella_archivo
 from paneles_solares.visualizacion.estimar_energia import potencias_para_energia
@@ -17,6 +17,12 @@ from paneles_solares.visualizacion.panel_indicadores import regenerar_panel
 
 
 class Consolidacion(unittest.TestCase):
+    def test_area_sobre_edificios_con_solapes(self):
+        crs = 25830
+        huellas = gpd.GeoDataFrame(geometry=[box(0, 0, 10, 10), box(12, 0, 13, 1)], crs=crs)
+        edificios = gpd.GeoDataFrame(geometry=[box(0, 0, 3, 10), box(1, 0, 5, 10)], crs=crs)
+        self.assertEqual(area_en_edificios(huellas, edificios).tolist(), [50., 0.])
+
     def test_densidad_usa_terreno_procesado_y_distingue_sin_cobertura(self):
         municipios = gpd.GeoDataFrame({"area_horizontal_m2": [100., 0., 0.]},
                                       geometry=[box(0, 0, 1000, 1000), box(1000, 0, 2000, 1000),

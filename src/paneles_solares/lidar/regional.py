@@ -60,7 +60,7 @@ def ajustar(tarea):
     )
 
 
-def calcular(archivo, preparacion, recortes, salida, anio, inicio, fin, trabajadores=6):
+def calcular(archivo, preparacion, recortes, salida, anio, inicio, fin, trabajadores=6, complemento=None):
     """Ajusta los contextos completos disponibles sin cambiar el inventario."""
     fecha_inicio, fecha_fin = (date.fromisoformat(valor + "-01") for valor in (inicio, fin))
     if fecha_inicio.year != anio or fecha_fin.year != anio or fecha_inicio > fecha_fin:
@@ -69,6 +69,9 @@ def calcular(archivo, preparacion, recortes, salida, anio, inicio, fin, trabajad
     if not detecciones.anio.eq(anio).all():
         raise ValueError("El inventario no corresponde a la campaña indicada")
     ventanas = inventariar_casos(preparacion, recortes)
+    if complemento is not None:
+        ventanas_nuevas = inventariar_casos(*complemento)
+        ventanas = pd.concat([ventanas, ventanas_nuevas], ignore_index=True)
     if not ventanas.anio.eq(anio).all():
         raise ValueError("Las ventanas LiDAR pertenecen a otra campaña")
     pares = asignar_ventanas(detecciones, ventanas)
@@ -94,14 +97,20 @@ def calcular(archivo, preparacion, recortes, salida, anio, inicio, fin, trabajad
     temporal = salida.with_suffix(".tmp")
     tabla.to_csv(temporal, index=False)
     temporal.replace(salida)
-    guardar_json_atomico(salida.with_suffix(".procedencia.json"), {
+    metadatos = {
         "anio": anio, "inicio_lidar": inicio, "fin_lidar": fin,
         "inventario_sha256": huella_archivo(archivo), "resumen_sha256": huella_archivo(salida),
         "contextos_completos": len(pares), "ajustes_aceptados": int(tabla.origen.eq("estimada").sum()),
         "preparacion_sha256": huella_archivo(preparacion / "recortes.gpkg"),
         "recortes": str(recortes), "metodo": "RANSAC sobre las huellas regionales con anillo completo",
         "criterios": CRITERIOS, "umbral_m": 0.1, "anillo_inicial_m": 2., "iteraciones": 500, "semilla": 42,
-    }, indent=2)
+    }
+    if complemento is not None:
+        metadatos["complemento"] = {
+            "preparacion_sha256": huella_archivo(complemento[0] / "recortes.gpkg"),
+            "recortes": str(complemento[1]),
+        }
+    guardar_json_atomico(salida.with_suffix(".procedencia.json"), metadatos, indent=2)
 
 
 def main():
@@ -112,9 +121,10 @@ def main():
     parser.add_argument("--inicio-lidar", required=True, help="Inicio de adquisición YYYY-MM")
     parser.add_argument("--fin-lidar", required=True, help="Fin de adquisición YYYY-MM")
     parser.add_argument("--trabajadores", type=int, default=6)
+    parser.add_argument("--complemento", nargs=2, type=ruta_proyecto, metavar=("VENTANAS", "RECORTES"))
     args = parser.parse_args()
     calcular(args.inventario, args.preparacion, args.recortes, args.salida, args.anio,
-             args.inicio_lidar, args.fin_lidar, args.trabajadores)
+             args.inicio_lidar, args.fin_lidar, args.trabajadores, args.complemento)
 
 
 if __name__ == "__main__":

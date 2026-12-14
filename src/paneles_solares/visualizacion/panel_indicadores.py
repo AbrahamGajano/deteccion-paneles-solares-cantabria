@@ -14,7 +14,7 @@ import pandas as pd
 import shapely
 from shapely.affinity import affine_transform
 
-from paneles_solares.datos.inventario import densidad_municipal
+from paneles_solares.datos.inventario import CAPA_REVISION, densidad_municipal
 from paneles_solares.datos.tecnologia import CAMPANIAS_MANUALES, resumen_observado, ventanas_revisadas
 from paneles_solares.rutas import EDIFICIOS_CATASTRO, huella_archivo, ruta_proyecto
 
@@ -130,7 +130,7 @@ def perfiles_horarios(salida, meteorologia):
 
 
 def crear_panel(salida, total, resumen, mensual, municipios, detecciones, procedencia, meteorologia=None,
-                compartir=None, *, cobertura):
+                compartir=None, *, cobertura, recortes=None):
     """Solo simplifica las geometrías de dibujo. El CSV conserva las áreas de cálculo."""
     cartografia = municipios[["codigo", "municipio", "geometry"]].merge(
         resumen.drop(columns="municipio"), on="codigo", validate="one_to_one",
@@ -155,7 +155,7 @@ def crear_panel(salida, total, resumen, mensual, municipios, detecciones, proced
             raise ValueError("Indica una URL HTTPS base de MapServer sin consulta ni fragmento")
         servicios[anio] = servicio.rstrip("/")
     columnas = [c for c in ("id_deteccion", "area_horizontal_m2", "potencia_kwp", "produccion_kwh",
-                            "area_evidencia_previa_m2") if c in detecciones]
+                            "area_evidencia_previa_m2", "origen_deteccion") if c in detecciones]
     deteccion_panel = detecciones if "area_m2" in detecciones else detecciones.assign(area_m2=detecciones.geometry.area)
     puntos_utm = detecciones.geometry.representative_point()
     puntos = puntos_utm.to_crs(4326)
@@ -169,6 +169,7 @@ def crear_panel(salida, total, resumen, mensual, municipios, detecciones, proced
                       **{c: procedencia[c] for c in ("densidad_kwp_por_m2_modulo", "perdidas_pct", "pv")}},
         "municipios": geojson(cartografia, 0.00006),
         "detecciones": geojson(deteccion_panel[columnas + ["codigo", "area_m2", "geometry"]], 0.000001),
+        "recortes_revisados": None if recortes is None else geojson(recortes[["estado", "geometry"]]),
         "puntos": np.round(np.column_stack((puntos.y, puntos.x)), 7).tolist(),
         "campanias": campanias, "muestras": muestras, "historico": historico, "ortofotos": servicios,
         "totales_observados": observados,
@@ -232,10 +233,12 @@ def regenerar_panel(carpeta, compartir=None, anio_meteo=None):
     municipios = gpd.read_file(gpkg, layer="municipios")
     cobertura = gpd.read_file(gpkg, layer="cobertura_procesada").geometry.iloc[0]
     huellas = gpd.read_file(gpkg, layer="detecciones")
+    recortes = (gpd.read_file(gpkg, layer=CAPA_REVISION)
+                if "revision_manual" in procedencia.get("inferencia", {}) else None)
     resumen = pd.read_csv(carpeta / "resumen_municipal.csv", dtype={"codigo": str})
     mensual = pd.read_csv(carpeta / "produccion_mensual.csv", dtype={"codigo": str})
     crear_panel(carpeta, total, resumen, mensual, municipios, huellas, procedencia, meteorologia, compartir,
-                cobertura=cobertura)
+                cobertura=cobertura, recortes=recortes)
 
 
 if __name__ == "__main__":
