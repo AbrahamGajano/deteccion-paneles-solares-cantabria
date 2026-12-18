@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt
 
 
 RAIZ = Path(__file__).resolve().parents[1]
-CAMPANIA = RAIZ / "runs/campanias/2023/v0.3.0"
+CAMPANIA = RAIZ / "runs/campanias/2023/v0.3.1"
 DOCUMENTOS = RAIZ / "docs"
 FIGURAS = DOCUMENTOS / "figuras"
 AZUL = "#236a91"
@@ -523,6 +523,12 @@ def cifras(total, tabla_sensibilidad, series, manuales, sectores, territorio, le
             PotenciaUniforme=numero(total["potencia_kwp_uniforme"] / 1e3),
             EnergiaUniforme=numero(series["produccion_kwh_uniforme"] / 1e6),
             CambioPotencia=numero(100 * (1 - total["potencia_kwp"] / total["potencia_kwp_uniforme"])),
+        )
+    if filtro := total.get("filtro_area"):
+        magnitudes.update(
+            FiltroArea=numero(filtro["area_minima_automatica_m2"]),
+            HuellasDescartadas=numero(filtro["componentes_descartados"], 0, r"\,"),
+            AreaDescartada=numero(filtro["area_bruta_descartada_m2"], 1),
         )
     (DOCUMENTOS / "resultados_2023.tex").write_text(
         "% Generado por docs/generar_figuras.py\n" +

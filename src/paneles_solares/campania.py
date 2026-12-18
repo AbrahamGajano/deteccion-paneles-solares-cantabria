@@ -7,7 +7,9 @@ import sys
 
 import geopandas as gpd
 
-from paneles_solares.datos.inventario import CAPA_REVISION, area_en_edificios, leer_inventario, publicar_geopackage
+from paneles_solares.datos.inventario import (
+    CAPA_REVISION, area_en_edificios, filtrar_huellas, leer_inventario, publicar_geopackage,
+)
 from paneles_solares.datos.tecnologia import referencias_previas
 from paneles_solares.geografia.ortofotos import comprobar_metadatos
 from paneles_solares.rutas import (
@@ -113,6 +115,8 @@ def main():
                         help="Densidad STC uniforme o de la superficie sin fecha (0,20 kWp/m²)")
     parser.add_argument("--densidad-historica", action="store_true",
                         help="Aplica las densidades por época a la superficie con evidencia previa")
+    parser.add_argument("--area-minima-automatica", type=float, default=0,
+                        help="Descarta huellas automáticas aisladas menores que esta superficie horizontal en m²")
     parser.add_argument("--anotaciones-historicas", type=ruta_proyecto,
                         help="Manifiesto georreferenciado de anotaciones LabelMe originales")
     parser.add_argument("--geometria-sin-lidar", choices=("cubiertas", "plana"), default="cubiertas",
@@ -157,15 +161,23 @@ def main():
         args.anotaciones_historicas, args.anio, detecciones.crs,
     )
     lidar = recalcular_lidar(args, archivo) if args.recalcular_lidar else args.lidar
+    originales = detecciones
+    detecciones, filtro = filtrar_huellas(originales, args.area_minima_automatica)
+    if detecciones.empty:
+        raise ValueError("El filtro de superficie descartó todas las detecciones")
+    if args.area_minima_automatica:
+        print(f"Filtro de superficie: {filtro['componentes_descartados']} huellas descartadas", flush=True)
     tabla, procedencia_lidar = preparar_energia(
         detecciones, municipios, archivo, lidar, args.anio, densidad, args.perdidas_pct, args.geometria_sin_lidar,
         referencias=referencias, densidad_historica=args.densidad_historica,
+        detecciones_originales=originales if args.area_minima_automatica else None,
     )
     tabla, mensual, clima = estimar(tabla, args.cache, args.solo_cache)
     saldo, resumen = publicar(
         tabla, mensual, municipios, detecciones, cobertura, registro, args.salida,
         archivo, lidar, procedencia_lidar, densidad, args.perdidas_pct, clima, tecnologia=tecnologia,
         servicio_ortofoto=args.servicio_ortofoto,
+        filtro_area=filtro if args.area_minima_automatica else None,
     )
     meteorologia = None
     if args.anio_meteo is not None:

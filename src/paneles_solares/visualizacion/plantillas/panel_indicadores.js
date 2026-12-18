@@ -47,7 +47,10 @@ salida("hipotesis").textContent = entero.format(t.componentes) +
   fraccion(t.area_distribucion_m2) + " y referencia plana para " +
   fraccion(t.area_referencia_plana_m2) + ". " + densidadTexto + " Pérdidas del " +
   numero.format(DATOS.hipotesis.perdidas_pct) + " %. " +
-  (clima ? "Clima PVGIS " + clima.join("–") + "." : "");
+  (clima ? "Clima PVGIS " + clima.join("–") + "." : "") +
+  (t.filtro_area ? " Se descartaron " + entero.format(t.filtro_area.componentes_descartados) +
+    " huellas automáticas aisladas menores de " + numero.format(t.filtro_area.area_minima_automatica_m2) +
+    " m², respetando las etiquetas manuales y los fragmentos en contacto." : "");
 function mensual(municipio) {
   const serie = municipio ? DATOS.mensual_municipal[municipio.codigo] || {} : DATOS.mensual;
   const caja = salida("meses");

@@ -17,6 +17,27 @@ from paneles_solares.rutas import MUNICIPIOS_CANTABRIA
 CAPA_REVISION = "recortes_revisados"
 
 
+def filtrar_huellas(detecciones, area_minima):
+    """Descarta huellas automáticas diminutas y aisladas antes de la agregación."""
+    if not np.isfinite(area_minima) or area_minima < 0:
+        raise ValueError("El área mínima debe ser finita y no negativa")
+    automaticas = detecciones["origen_deteccion"].eq("unet") if "origen_deteccion" in detecciones else True
+    areas = detecciones.area
+    pequenas = detecciones.loc[areas.lt(area_minima) & automaticas]
+    conservadas = detecciones.drop(pequenas.index)
+    # Un milímetro de tolerancia cubre el redondeo de los bordes de teselas.
+    tolerancia = 0.001
+    contactos, _ = conservadas.sindex.query(pequenas.geometry, predicate="dwithin", distance=tolerancia)
+    descartadas = pequenas.drop(pequenas.index[np.unique(contactos)])
+    resultado = detecciones.drop(descartadas.index)
+    return resultado, {
+        "area_minima_automatica_m2": area_minima,
+        "tolerancia_contacto_m": tolerancia,
+        "componentes_descartados": len(descartadas),
+        "area_bruta_descartada_m2": float(descartadas.area.sum()),
+    }
+
+
 def superficies_cubiertas(geometrias, cobertura) -> list[float]:
     """Mide la cobertura por unidad limitando cada intersección a su entorno."""
     superficies = []

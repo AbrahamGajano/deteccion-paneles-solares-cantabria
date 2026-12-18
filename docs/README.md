@@ -1,6 +1,6 @@
 # Documentación del proyecto
 
-La edición final de diciembre de 2026 documenta el inventario regional de 2023, la nueva U-Net, las correcciones manuales y la estimación de energía que incorpora las observaciones históricas. Los vuelos de 2014, 2017 y 2020 recogen paneles anotados en lugares seleccionados.
+La edición final de diciembre de 2026 documenta el inventario regional de 2023, la nueva U-Net, las correcciones manuales, el filtro de huellas diminutas y la estimación de energía que incorpora las observaciones históricas. Los vuelos de 2014, 2017 y 2020 recogen paneles anotados en lugares seleccionados.
 
 | PDF | Qué contiene | Fuente |
 | --- | --- | --- |

@@ -2,22 +2,26 @@
 
 ## Campaña revisada de 2023
 
-El inventario vigente está en `runs/campanias/2023/v0.3.0/`. El GeoPackage se puede abrir en QGIS. Contiene las huellas, la cobertura del vuelo, los recortes revisados y los resultados por municipio. El campo `origen_deteccion` identifica las huellas de LabelMe y de U-Net. [Visor compartible](panel_indicadores.html)
+El inventario vigente está en `runs/campanias/2023/v0.3.1/`. El GeoPackage se puede abrir en QGIS. Contiene las huellas, la cobertura del vuelo, los recortes revisados y los resultados por municipio. El campo `origen_deteccion` identifica las huellas de LabelMe y de U-Net. El filtro de 0,5 m² se aplica a las huellas automáticas aisladas antes de todos los cálculos. [Visor compartible](panel_indicadores.html)
 
-Los paquetes están disponibles en GitHub. Extrae los ZIP en la raíz del repositorio. `SHA256SUMS.txt` permite comprobar que las descargas son idénticas a los archivos publicados. [Descargas de v0.3.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.3.0)
+Los paquetes están disponibles en GitHub. Extrae los ZIP en la raíz del repositorio. `SHA256SUMS.txt` permite comprobar que las descargas son idénticas a los archivos publicados. [Descargas de v0.3.1](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.3.1)
 
 | Paquete | Contenido |
 | --- | --- |
-| `cantabria-v0.3.0-resultados-2023.zip` | GeoPackage, visor, 16 gráficas, CSV, series horarias y procedencia. |
-| `cantabria-v0.3.0-entradas-2023.zip` | Predicciones, inventario revisado, anotaciones originales, evaluación y ajustes LiDAR. |
-| `cantabria-v0.3.0-cache-pvgis-2023.zip` | Respuestas mensuales y horarias de PVGIS y cuatro consultas para la figura de Piélagos. |
-| [U-Net ResNet34 (.pt)](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/download/v0.3.0/unet-resnet34-cantabria-2023-v0.3.0.pt) | Pesos utilizados en la inferencia regional de 2023. |
+| `cantabria-v0.3.1-resultados-2023.zip` | GeoPackage, visor, 16 gráficas, CSV, series horarias y procedencia. |
+| `cantabria-v0.3.1-entradas-2023.zip` | Predicciones, inventario revisado, anotaciones originales, evaluación y ajustes LiDAR. |
+| `cantabria-v0.3.1-cache-pvgis-2023.zip` | Respuestas mensuales y horarias de PVGIS y cuatro consultas para la figura de Piélagos. |
+| [U-Net ResNet34 (.pt)](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/download/v0.3.1/unet-resnet34-cantabria-2023-v0.3.1.pt) | Pesos utilizados en la inferencia regional de 2023. |
 
 Las fichas identifican cada entrada por su huella digital. La cartografía `data/geografia/catastro/edificios_cantabria.gpkg` también se necesita para recalcular la geometría de cubierta. Para ejecutar la inferencia, prepara las ortofotos y el índice y pasa la ruta del modelo descargado con `--pesos`. [Comandos de la campaña revisada](guia.md#recalcular-cantabria-2023-con-revisión-manual)
 
+## Entrega v0.3.0
+
+Conserva las huellas anteriores al filtro de superficie, con la misma corrección manual, densidades por época y modelo. [Release v0.3.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.3.0)
+
 ## Entrega v0.2.0
 
-Contiene el mismo inventario con la referencia uniforme de 200 Wp/m². Sus tablas, modelos y paquetes quedan disponibles para comparar ambas estimaciones. [Release v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0)
+Contiene el inventario anterior al filtro de superficie con la referencia uniforme de 200 Wp/m². Sus tablas, modelos y paquetes quedan disponibles para comparar ambas estimaciones. [Release v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0)
 
 ## Entrega original v0.1.0
 
@@ -40,7 +44,7 @@ Los ZIP de entradas, resultados, caché y modelos reproducen la estructura del r
 | --- | --- |
 | `runs/indicadores/unet_actual/detecciones.gpkg` y `ejecucion.json` | Predicción de v0.1.0, usada en los ejemplos de comparación. La pasada original procesó 957.468 teselas en unas 16,4 horas. |
 | `runs/indicadores/2023/kaggle-2026-12-12/detecciones.gpkg` | Predicción del modelo actual antes de incorporar las etiquetas manuales. |
-| `runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg` | Huellas que sirven de entrada a los cálculos de v0.2.0 y v0.3.0. |
+| `runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg` | Huellas que sirven de entrada a los cálculos de v0.2.0, v0.3.0 y v0.3.1. |
 | `data/geografia/municipios_cantabria.gpkg` | Límites municipales y cobertura territorial preparados con `geografia.municipios`. La release incluye la copia utilizada. |
 | `data/geografia/catastro/edificios_cantabria.gpkg` | Edificios CBT23/LULC23 y parcelas catastrales. Se prepara con `geografia.catastro`. El panel recalculado muestra estas capas si se dispone del GeoPackage y de las relaciones de la inferencia. |
 | `runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv` y `ajustes.procedencia.json` | Ajustes LiDAR utilizados en ambas estimaciones. Su ficha identifica el GeoPackage revisado. Los ajustes de v0.1.0 se conservan en `runs/campanias/lidar_regional_2023/`. |
@@ -58,6 +62,6 @@ Los ZIP de entradas, resultados, caché y modelos reproducen la estructura del r
 
 ## Preparar los paquetes
 
-El comando `python docs/preparar_release.py --version v0.3.0 --campania runs/campanias/2023/v0.3.0` verifica las entradas que registra la campaña y empaqueta los resultados, las anotaciones, el modelo y la caché. Los archivos se guardan en `outputs/publicacion/v0.3.0/`.
+El comando `python docs/preparar_release.py --version v0.3.1 --campania runs/campanias/2023/v0.3.1` verifica las entradas que registra la campaña y empaqueta los resultados, las anotaciones, el modelo y la caché. Los archivos se guardan en `outputs/publicacion/v0.3.1/`.
 
 La opción `--version v0.1.0` prepara el formato de la entrega original. En esa versión, `particiones_unet_locales.csv` describe las particiones locales disponibles al empaquetar. La ficha de evaluación de cada modelo identifica la versión del test.

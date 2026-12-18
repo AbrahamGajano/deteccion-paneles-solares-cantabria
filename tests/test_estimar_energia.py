@@ -12,7 +12,7 @@ import pandas as pd
 from pyproj import Geod, Transformer
 from shapely import GeometryCollection, box
 
-from paneles_solares.datos.inventario import repartir_municipios
+from paneles_solares.datos.inventario import filtrar_huellas, repartir_municipios
 from paneles_solares.rutas import huella_archivo
 from paneles_solares.visualizacion.estimar_energia import azimut_geografico, estimar, preparar_energia, publicar
 from paneles_solares.visualizacion.geometria_fv import aplicar_geometria
@@ -31,6 +31,22 @@ class PruebasEnergiaRegional(unittest.TestCase):
             geometry=[box(449999, 4799999, 450001.5, 4800003), box(450001.5, 4799999, 450002.5, 4800003)],
             crs=25830,
         )
+
+    def test_filtra_solo_huellas_automaticas_pequenas_y_aisladas(self):
+        huellas = gpd.GeoDataFrame(
+            {"id_deteccion": ["grande", "borde", "ruido", "manual", "umbral"],
+             "origen_deteccion": ["unet", "unet", "unet", "manual", "unet"]},
+            geometry=[box(0, 0, 2, 2), box(2, 0, 2.1, .2), box(5, 0, 5.1, .2),
+                      box(8, 0, 8.1, .2), box(10, 0, 11, .5)],
+            crs=25830,
+        )
+        filtradas, ficha = filtrar_huellas(huellas, .5)
+        self.assertEqual(filtradas.id_deteccion.tolist(), ["grande", "borde", "manual", "umbral"])
+        self.assertEqual(ficha["componentes_descartados"], 1)
+        self.assertAlmostEqual(ficha["area_bruta_descartada_m2"], .02)
+        self.assertEqual(len(filtrar_huellas(huellas, 0)[0]), len(huellas))
+        with self.assertRaises(ValueError):
+            filtrar_huellas(huellas, -1)
 
     def test_solapes_y_exterior_conservan_la_union(self):
         piezas = repartir_municipios(self.huellas, self.municipios)

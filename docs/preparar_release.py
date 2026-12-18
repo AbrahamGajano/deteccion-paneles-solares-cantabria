@@ -202,7 +202,7 @@ def preparar_revision(destino, campania, version, evaluacion):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="v0.3.0")
+    parser.add_argument("--version", default="v0.3.1")
     parser.add_argument("--campania", type=ruta_proyecto)
     parser.add_argument("--evaluacion", type=ruta_proyecto,
                         default=ruta_proyecto("runs/evaluacion/unet_kaggle_2026-12-12"))

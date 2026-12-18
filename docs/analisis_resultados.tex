@@ -60,6 +60,10 @@ Un componente es una pieza de la máscara y una instalación puede reunir varios
 
 La nueva U-Net generó \HuellasAutomaticasActual{} huellas. Se revisaron \RecortesRevisionActual{} recortes que cubren \CoberturaRevisionActual{} km\(^2\), incluidos \RecortesVaciosActual{} con ausencia confirmada. Dentro de esos recortes se aplicó el dibujo manual. Las predicciones se mantuvieron en el resto del territorio, incluida la parte exterior de las huellas que cruzan el borde de un recorte.
 
+\ifdefined\HuellasDescartadas
+Se retiraron \HuellasDescartadas{} huellas automáticas aisladas menores de \FiltroArea{} m\(^2\), que sumaban \AreaDescartada{} m\(^2\). Se respetaron las etiquetas manuales y los fragmentos en contacto. Los balances y el visor usan el inventario depurado.
+\fi
+
 \begin{center}
 \begin{tabular}{lr}
 \toprule
@@ -239,7 +243,7 @@ Se consultaron las series de REE e IDAE para contextualizar Cantabria. En los da
 \subsection*{Dónde consultar las cifras}
 El visor compartible \path{docs/panel_indicadores.html} permite localizar huellas, comprobar coberturas y consultar perfiles. La guía de artefactos indica cómo consultar los paquetes. Los datos de esta edición se guardan en la carpeta
 
-\path{runs/campanias/2023/v0.3.0/}.
+\path{runs/campanias/2023/v0.3.1/}.
 
 \begin{center}\small
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{.46\linewidth}>{\raggedright\arraybackslash}p{.49\linewidth}@{}}

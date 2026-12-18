@@ -161,7 +161,9 @@ Cada vuelo tiene su propia población observada. Para un año manual \(a\), sean
 \]
 Las uniones evitan duplicar superficies en recortes solapados. Los recortes se seleccionaron con 2023 como referencia para buscar hacia atrás y se anotaron a mano en cada vuelo anterior. El área \(S_a\) corresponde a la muestra de ese vuelo. Las potencias y energías se calculan para las huellas del inventario de 2023.
 
-La U-Net recorrió 957\,468 teselas del vuelo de 2023. Sea \(M\) la unión de las máscaras automáticas, \(R\) la cobertura efectiva de los recortes confirmados y \(L\) la unión de las máscaras manuales aplicadas. El inventario toma \((M\setminus R)\cup L\). Un recorte vacío aporta a \(R\) y deja su parte de \(L\) vacía. En los solapes tienen prioridad las revisiones nuevas y, dentro de cada grupo, los recortes positivos. Si persiste un empate se usa el orden de identificador. Se conservan las predicciones, las anotaciones originales y el campo \texttt{origen\_deteccion} de las huellas finales.
+La U-Net recorrió 957\,468 teselas del vuelo de 2023. Sea \(M\) la unión de las máscaras automáticas, \(R\) la cobertura efectiva de los recortes confirmados y \(L\) la unión de las máscaras manuales aplicadas. La fusión toma \((M\setminus R)\cup L\). Un recorte vacío aporta a \(R\) y deja su parte de \(L\) vacía. Tienen prioridad las revisiones nuevas, las positivas dentro de cada grupo y finalmente el identificador. Se conservan las predicciones y las anotaciones originales.
+
+Antes de agregar el área, se descartan las huellas automáticas aisladas de menos de 0,5 m\(^2\), unos 22 píxeles de la ortofoto. Se conservan las manuales y las pequeñas en contacto con una manual o una automática mayor (tolerancia geométrica de 1 mm). Es una regla conservadora para reducir detecciones espurias. Los pesos del modelo y las geometrías conservadas son los mismos. El LiDAR y los puntos municipales PVGIS se reutilizan.
 
 Sean \(D_i\) las huellas finales y \(B_j\) cada unidad municipal. Se trabaja con \(P_{ij}=D_i\cap B_j\). Sea \(n_j(x)\) el número de huellas que contienen \(x\). El algoritmo subdivide las regiones de solape por sus bordes y reparte cada cara entre sus propietarios.
 \[
@@ -197,7 +199,7 @@ f_* = 1-\sum_a f_a .
 \]
 En solapes de inferencia se aplica el peso medio de la porción municipal. El año \(a\) acredita que en esa posición ya había módulos. Para los módulos actuales solo impone \(t_{\rm inst}\le a\) bajo persistencia. La expansión fuera de la huella anterior conserva su propia evidencia. La renovación en el mismo sitio, la sustitución parcial y las fechas anteriores al primer vuelo pueden ser invisibles a esta escala.
 
-Se conservan dos geometrías diagnósticas adicionales, la cobertura de recortes revisados y la de recortes marcados como ausentes para el emplazamiento evaluado. Fuera de cobertura no hay observación. Una marca de ausencia en recortes dirigidos no acredita ausencia de módulos en toda su superficie. El manifiesto LabelMe original conserva los límites, dimensiones y SHA-256 de cada anotación. La afín del recorte coloca sus propios vértices en EPSG:25830. El cálculo tecnológico conserva todos los componentes de la inferencia de 2023.
+Se conservan dos geometrías diagnósticas adicionales, la cobertura de recortes revisados y la de recortes marcados como ausentes para el emplazamiento evaluado. Fuera de cobertura no hay observación. Una marca de ausencia en recortes dirigidos no acredita ausencia de módulos en toda su superficie. El manifiesto LabelMe original conserva los límites, dimensiones y SHA-256 de cada anotación. La afín del recorte coloca sus propios vértices en EPSG:25830. El cálculo tecnológico se aplica a las huellas del inventario depurado de 2023.
 
 Para una época de fabricación contemplada \(v\), sea \(\rho_v=\eta_vG_{\rm STC}\) su densidad de referencia y \(d\) la pérdida anual compuesta. La potencia nominal de referencia y el equivalente DC tras degradación son
 \[

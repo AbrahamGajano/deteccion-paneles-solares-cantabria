@@ -139,21 +139,21 @@ La fusión toma las anotaciones LabelMe válidas y confirmadas en el pool de 202
 El publicador reutiliza ventanas LiDAR completas y descarga el contexto faltante. Ajusta los planos sobre las huellas corregidas y genera los cálculos, las series y el visor. PVGIS utiliza la caché disponible y consulta el servicio para las referencias nuevas.
 
 ~~~powershell
-& $python -u -X utf8 -m paneles_solares.campania --anio 2023 --inventario "$corregida/detecciones.gpkg" --recalcular-lidar --preparacion-lidar data/lidar/preparacion data/lidar/recortes_parciales --completar-lidar --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --densidad-historica --anio-meteo 2023 --salida runs/campanias/2023/repeticion
+& $python -u -X utf8 -m paneles_solares.campania --anio 2023 --inventario "$corregida/detecciones.gpkg" --recalcular-lidar --preparacion-lidar data/lidar/preparacion data/lidar/recortes_parciales --completar-lidar --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --densidad-historica --area-minima-automatica 0.5 --anio-meteo 2023 --salida runs/campanias/2023/repeticion
 ~~~
 
-La edición final reutiliza los ajustes que ya se calcularon sobre el GeoPackage corregido. Para repetir sus cálculos con los paquetes de entradas y caché descomprimidos, usa una salida nueva.
+La edición final reutiliza los ajustes que ya se calcularon sobre el GeoPackage corregido. El parámetro `--area-minima-automatica 0.5` descarta huellas automáticas aisladas menores de 0,5 m² y conserva las manuales y los fragmentos en contacto. Los puntos meteorológicos se mantienen para poder comparar las ediciones. Para repetir sus cálculos con los paquetes de entradas y caché descomprimidos, usa una salida nueva.
 
 ~~~powershell
-& $python -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --lidar runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --densidad-historica --anio-meteo 2023 --solo-cache --salida runs/campanias/2023/v0.3.0-reproducida
-& $python docs/generar_figuras.py --campania runs/campanias/2023/v0.3.0-reproducida --solo-tablas
-& $python docs/verificar_publicacion.py --campania runs/campanias/2023/v0.3.0-reproducida
+& $python -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --lidar runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --densidad-historica --area-minima-automatica 0.5 --anio-meteo 2023 --solo-cache --salida runs/campanias/2023/v0.3.1-reproducida
+& $python docs/generar_figuras.py --campania runs/campanias/2023/v0.3.1-reproducida --solo-tablas
+& $python docs/verificar_publicacion.py --campania runs/campanias/2023/v0.3.1-reproducida
 ~~~
 
 Genera las figuras, verifica la campaña y compila los PDFs en su propia carpeta. Las fuentes y figuras de partida se copian para tener también las ilustraciones de referencia que el generador no recalcula.
 
 ~~~powershell
-$campania = 'runs/campanias/2023/v0.3.0'
+$campania = 'runs/campanias/2023/v0.3.1'
 $documentos = Join-Path $campania 'documentos'
 New-Item -ItemType Directory -Force $documentos | Out-Null
 Copy-Item -Path 'docs/historial_proyecto.tex','docs/memoria_tecnica.tex','docs/analisis_resultados.tex' -Destination $documentos -ErrorAction Stop
@@ -196,7 +196,9 @@ $salida = 'runs/campanias/2023/reproducida-v0.1.0'
 & $python docs/verificar_publicacion.py --campania $salida
 ~~~
 
-La [entrega v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0) usa las huellas revisadas con la potencia uniforme. Puedes verificarla con `--campania runs/campanias/2023/kaggle-2026-12-12-final`. Para reproducir los cálculos usa el comando de la campaña revisada con una carpeta nueva y una densidad uniforme de 200 Wp/m² (omite `--densidad-historica`).
+La [entrega v0.3.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.3.0) incluye el inventario previo al filtro de superficie. Para reproducirla usa el comando de v0.3.1 omitiendo `--area-minima-automatica` y elige una salida independiente.
+
+La [entrega v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0) usa las huellas revisadas con la potencia uniforme. Puedes verificarla con `--campania runs/campanias/2023/kaggle-2026-12-12-final`. Para reproducir los cálculos usa el comando de la campaña revisada con una carpeta nueva y una densidad uniforme de 200 Wp/m² (omite `--densidad-historica` y `--area-minima-automatica`).
 
 ## Preparar el próximo vuelo
 

@@ -73,14 +73,16 @@ def angulos(detecciones, inventario, lidar, anio):
 
 
 def preparar_energia(detecciones, municipios, archivo, lidar, anio, densidad, perdidas, geometria="cubiertas",
-                    *, referencias=None, densidad_historica=False):
+                    *, referencias=None, densidad_historica=False, detecciones_originales=None):
     if not (np.isfinite(densidad) and 0 < densidad <= 1 and 0 <= perdidas < 100):
         raise ValueError("Densidad STC o pérdidas fuera de rango")
     if densidad_historica and referencias is None:
         raise ValueError("La densidad histórica necesita anotaciones de vuelos anteriores")
-    perfiles, procedencia = angulos(detecciones, archivo, lidar, anio)
+    originales = detecciones if detecciones_originales is None else detecciones_originales
+    perfiles, procedencia = angulos(originales, archivo, lidar, anio)
     piezas = repartir_municipios(detecciones, municipios)
-    puntos = puntos_pvgis(piezas)
+    # Conserva los puntos meteorológicos de referencia del inventario de entrada.
+    puntos = puntos_pvgis(piezas if detecciones_originales is None else repartir_municipios(originales, municipios))
     columnas_epoca = {}
     if referencias is not None:
         for epoca, fraccion in fracciones_previas(piezas, referencias["positivos"]).items():
@@ -173,7 +175,7 @@ def estimar(tabla, cache, solo_cache=False):
 
 def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salida,
              inventario, lidar, procedencia_lidar, densidad, perdidas, clima, *,
-             tecnologia=None, servicio_ortofoto=None):
+             tecnologia=None, servicio_ortofoto=None, filtro_area=None):
     resumen = agregados(tabla, municipios)
     saldo = tabla[magnitudes_salida(tabla)].sum().to_dict()
     densidad_media = saldo["potencia_kwp"] / saldo["area_modulos_estimada_m2"] if saldo["area_modulos_estimada_m2"] else densidad
@@ -187,6 +189,8 @@ def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salid
         componentes_lidar=int(tabla.loc[tabla.inclinacion_lidar.notna(), "id_deteccion"].nunique()),
         componentes_azimut=int(tabla.loc[tabla.azimut_lidar.notna(), "id_deteccion"].nunique()),
     )
+    if filtro_area is not None:
+        saldo["filtro_area"] = filtro_area
     detalle = salida / "energia_paneles.csv"
     with NamedTemporaryFile(dir=salida, delete=False) as archivo:
         temporal = Path(archivo.name)
@@ -209,6 +213,7 @@ def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salid
         "inventario_sha256": huella_archivo(inventario), "inferencia": registro,
         "detalle_sha256": sello,
         "tecnologia": tecnologia,
+        "filtro_area": filtro_area,
         "servicio_ortofoto": servicio_ortofoto,
         "lidar": ruta_registrada(lidar) if lidar is not None else None, "procedencia_lidar": procedencia_lidar,
         "densidad_kwp_por_m2_modulo": densidad, "perdidas_pct": perdidas,

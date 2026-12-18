@@ -11,11 +11,11 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from paneles_solares.datos.inventario import CAPA_REVISION
+from paneles_solares.datos.inventario import CAPA_REVISION, filtrar_huellas
 from paneles_solares.datos.tecnologia import ESCENARIOS, resumen_observado, ventanas_revisadas
 from paneles_solares.rutas import RAIZ, huella_archivo, ruta_proyecto
 
-PUBLICACION = RAIZ / "runs/campanias/2023/v0.3.0"
+PUBLICACION = RAIZ / "runs/campanias/2023/v0.3.1"
 
 
 def leer_json(ruta):
@@ -54,6 +54,10 @@ def main(con_panel=True, carpeta=PUBLICACION, panel_compartido=None):
     original = RAIZ / ficha["inventario"]
     assert huella_archivo(original) == ficha["inventario_sha256"]
     brutas = gpd.read_file(original, layer="detecciones").set_index("id_deteccion")
+    filtro = ficha.get("filtro_area")
+    if filtro is not None:
+        brutas, comprobacion = filtrar_huellas(brutas, filtro["area_minima_automatica_m2"])
+        assert comprobacion == filtro
     assert detecciones.index.is_unique and set(detecciones.index) == set(brutas.index)
     assert shapely.equals_exact(detecciones.geometry.reindex(brutas.index).array, brutas.geometry.array, 0).all()
     capas = {"detecciones", "municipios", "cobertura_procesada"}
@@ -73,6 +77,7 @@ def main(con_panel=True, carpeta=PUBLICACION, panel_compartido=None):
     assert huella_archivo(RAIZ / historia["manifiesto"]) == historia["sha256"]
 
     regional = leer_json(carpeta / "resumen_regional.json")
+    assert regional.get("filtro_area") == filtro
     detalle = pd.read_csv(carpeta / "energia_paneles.csv", dtype={"codigo": str})
     lidar = pd.read_csv(carpeta / "lidar_publicado.csv").set_index("id_deteccion")
     assert lidar.index.is_unique and set(lidar.index) == set(detecciones.index)
