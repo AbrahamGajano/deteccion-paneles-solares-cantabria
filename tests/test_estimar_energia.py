@@ -10,7 +10,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 from pyproj import Geod, Transformer
-from shapely import box
+from shapely import GeometryCollection, box
 
 from paneles_solares.datos.inventario import repartir_municipios
 from paneles_solares.rutas import huella_archivo
@@ -86,6 +86,32 @@ class PruebasEnergiaRegional(unittest.TestCase):
         self.assertEqual(clima, (2005, 2023))
         self.assertAlmostEqual(detalle.produccion_kwh.sum(), 1440)
         self.assertAlmostEqual(mensual.produccion_kwh.sum(), 1440)
+
+    def test_densidad_historica_pondera_epocas_y_conserva_comparacion_uniforme(self):
+        x, y = 450000, 4800000
+        huellas = self.huellas.iloc[[0]].copy()
+        municipios = gpd.GeoDataFrame({"codigo": ["1"]}, geometry=[box(x, y, x + 3, y + 3)], crs=25830)
+        referencias = {
+            "positivos": [(2014, box(x, y, x + .5, y + 2)),
+                          (2017, box(x, y, x + 1, y + 2)),
+                          (2020, box(x, y, x + 1.5, y + 2))],
+            "revisados": huellas.geometry.iloc[0],
+            "ausencia_marcada": GeometryCollection(),
+        }
+        tabla, _ = preparar_energia(huellas, municipios, None, None, 2023, .2, 14,
+                                    referencias=referencias, densidad_historica=True)
+        self.assertAlmostEqual(tabla.potencia_kwp.sum(), .163 + .177 + .2 + .2)
+        self.assertAlmostEqual(tabla.potencia_kwp_uniforme.sum(), .8)
+
+        def cultivar(datos, *_args, **_kwargs):
+            from paneles_solares.visualizacion.pvgis import CLAVES_PVGIS
+            for clave in datos[CLAVES_PVGIS].drop_duplicates().itertuples(index=False, name=None):
+                yield clave, (np.full(12, 100.), (2005, 2023))
+
+        with patch("paneles_solares.visualizacion.estimar_energia.consultar", cultivar):
+            detalle, mensual, _ = estimar(tabla, Path("."))
+        self.assertAlmostEqual(detalle.produccion_kwh.sum(), 888.)
+        self.assertAlmostEqual(mensual.produccion_kwh_uniforme.sum(), 960.)
 
     def test_distribucion_conserva_huellas_y_solamente_se_aplica_a_cubiertas(self):
         tabla = pd.DataFrame({

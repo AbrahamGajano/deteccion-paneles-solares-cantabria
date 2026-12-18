@@ -149,3 +149,10 @@ def aplicar_tecnologia(tabla, anio, fracciones):
     if not np.isfinite(tabla[MAGNITUDES_TEC]).all().all():
         raise ValueError("La estimación tecnológica contiene valores inválidos")
     return tabla
+
+
+def densidad_por_epoca(fracciones, densidad_resto):
+    """Pondera la densidad nominal por el primer vuelo positivo de cada porción."""
+    densidades = pd.Series({a: DENSIDADES_MERCADO[anio_densidad(a)] for a in fracciones}, dtype=float)
+    resto = 1 - fracciones.sum(axis=1).clip(0, 1)
+    return fracciones.dot(densidades) + resto * densidad_resto

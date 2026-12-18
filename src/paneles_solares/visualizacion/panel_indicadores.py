@@ -166,6 +166,9 @@ def crear_panel(salida, total, resumen, mensual, municipios, detecciones, proced
         "hipotesis": {"tecnologia": bool(procedencia.get("tecnologia")),
                       "anio_densidad_tecnologica": (procedencia.get("tecnologia") or {}).get(
                           "anio_densidad_contemporanea", anio),
+                      "densidad_historica": procedencia.get("densidad_historica", False),
+                      "densidad_media_kwp_por_m2_modulo": procedencia.get(
+                          "densidad_media_kwp_por_m2_modulo", procedencia["densidad_kwp_por_m2_modulo"]),
                       **{c: procedencia[c] for c in ("densidad_kwp_por_m2_modulo", "perdidas_pct", "pv")}},
         "municipios": geojson(cartografia, 0.00006),
         "detecciones": geojson(deteccion_panel[columnas + ["codigo", "area_m2", "geometry"]], 0.000001),

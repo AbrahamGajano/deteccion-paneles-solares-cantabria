@@ -110,7 +110,9 @@ def main():
                         metavar=("VENTANAS", "RECORTES"), help="Reutiliza nubes locales al recalcular")
     parser.add_argument("--completar-lidar", action="store_true", help="Descarga los recortes que falten")
     parser.add_argument("--densidad-kwp-m2", type=float, default=DENSIDAD_REFERENCIA,
-                        help="Densidad STC de referencia (0,20 kWp/m²)")
+                        help="Densidad STC uniforme o de la superficie sin fecha (0,20 kWp/m²)")
+    parser.add_argument("--densidad-historica", action="store_true",
+                        help="Aplica las densidades por época a la superficie con evidencia previa")
     parser.add_argument("--anotaciones-historicas", type=ruta_proyecto,
                         help="Manifiesto georreferenciado de anotaciones LabelMe originales")
     parser.add_argument("--geometria-sin-lidar", choices=("cubiertas", "plana"), default="cubiertas",
@@ -131,6 +133,8 @@ def main():
         parser.error("El catálogo automático de LiDAR corresponde a 2023")
     if args.ortofotos and not args.metadatos_ortofoto:
         parser.error("--ortofotos requiere --metadatos-ortofoto")
+    if args.densidad_historica and not args.anotaciones_historicas:
+        parser.error("--densidad-historica requiere --anotaciones-historicas")
     if args.ortofotos and not args.salida.resolve().is_relative_to((RAIZ / "runs").resolve()):
         parser.error("La inferencia necesita una salida bajo runs/")
     densidad = args.densidad_kwp_m2
@@ -155,7 +159,7 @@ def main():
     lidar = recalcular_lidar(args, archivo) if args.recalcular_lidar else args.lidar
     tabla, procedencia_lidar = preparar_energia(
         detecciones, municipios, archivo, lidar, args.anio, densidad, args.perdidas_pct, args.geometria_sin_lidar,
-        referencias=referencias,
+        referencias=referencias, densidad_historica=args.densidad_historica,
     )
     tabla, mensual, clima = estimar(tabla, args.cache, args.solo_cache)
     saldo, resumen = publicar(

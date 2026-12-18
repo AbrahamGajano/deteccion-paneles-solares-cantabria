@@ -11,7 +11,7 @@ from pyproj import Proj
 
 from paneles_solares.datos.inventario import puntos_pvgis, repartir_municipios
 from paneles_solares.datos.tecnologia import (
-    ESCENARIOS, MAGNITUDES_TEC, RETENCION_MEDIA_PVGIS, aplicar_tecnologia, fracciones_previas,
+    ESCENARIOS, MAGNITUDES_TEC, RETENCION_MEDIA_PVGIS, aplicar_tecnologia, densidad_por_epoca, fracciones_previas,
 )
 from paneles_solares.rutas import guardar_json_atomico, huella_archivo, ruta_registrada
 from paneles_solares.visualizacion.geometria_fv import aplicar_geometria
@@ -73,9 +73,11 @@ def angulos(detecciones, inventario, lidar, anio):
 
 
 def preparar_energia(detecciones, municipios, archivo, lidar, anio, densidad, perdidas, geometria="cubiertas",
-                    *, referencias=None):
+                    *, referencias=None, densidad_historica=False):
     if not (np.isfinite(densidad) and 0 < densidad <= 1 and 0 <= perdidas < 100):
         raise ValueError("Densidad STC o pérdidas fuera de rango")
+    if densidad_historica and referencias is None:
+        raise ValueError("La densidad histórica necesita anotaciones de vuelos anteriores")
     perfiles, procedencia = angulos(detecciones, archivo, lidar, anio)
     piezas = repartir_municipios(detecciones, municipios)
     puntos = puntos_pvgis(piezas)
@@ -102,6 +104,7 @@ def preparar_energia(detecciones, municipios, archivo, lidar, anio, densidad, pe
     tabla, distribucion = aplicar_geometria(tabla, geometria)
     tabla.attrs["perfiles_cubiertas"] = distribucion
     tabla.attrs["metodo_geometria"] = geometria
+    tabla.attrs["densidad_historica"] = densidad_historica
     tabla["area_modulos_estimada_m2"] = tabla.area_horizontal_m2 / np.cos(np.deg2rad(tabla.inclinacion_aplicada))
     tabla["area_lidar_m2"] = tabla.area_horizontal_m2.where(tabla.inclinacion_lidar.notna(), 0)
     tabla["area_azimut_lidar_m2"] = tabla.area_horizontal_m2.where(tabla.azimut_lidar.notna(), 0)
@@ -112,6 +115,10 @@ def preparar_energia(detecciones, municipios, archivo, lidar, anio, densidad, pe
     if referencias is not None:
         fracciones = tabla[list(columnas_epoca)].rename(columns=columnas_epoca)
         aplicar_tecnologia(tabla, anio, fracciones)
+        if densidad_historica:
+            tabla["potencia_kwp_uniforme"] = tabla.potencia_kwp
+            tabla["densidad_nominal_kwp_m2"] = densidad_por_epoca(fracciones, densidad)
+            tabla["potencia_kwp"] = tabla.area_modulos_estimada_m2 * tabla.densidad_nominal_kwp_m2
     return tabla, procedencia
 
 
@@ -119,11 +126,13 @@ def magnitudes_salida(tabla):
     return [*MAGNITUDES, "produccion_kwh", *(
         [*MAGNITUDES_TEC, *(f"produccion_kwh_{e}" for e in ESCENARIOS)]
         if "area_evidencia_previa_m2" in tabla else []
-    )]
+    ), *(["potencia_kwp_uniforme", "produccion_kwh_uniforme"] if "potencia_kwp_uniforme" in tabla else [])]
 
 
 def potencias_para_energia(tabla):
     potencias = {"produccion_kwh": tabla.potencia_kwp}
+    if "potencia_kwp_uniforme" in tabla:
+        potencias["produccion_kwh_uniforme"] = tabla.potencia_kwp_uniforme
     if "area_evidencia_previa_m2" in tabla:
         factor = (.86 / RETENCION_MEDIA_PVGIS) / (1 - tabla.perdidas_pct / 100)
         for escenario in ESCENARIOS:
@@ -167,9 +176,12 @@ def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salid
              tecnologia=None, servicio_ortofoto=None):
     resumen = agregados(tabla, municipios)
     saldo = tabla[magnitudes_salida(tabla)].sum().to_dict()
+    densidad_media = saldo["potencia_kwp"] / saldo["area_modulos_estimada_m2"] if saldo["area_modulos_estimada_m2"] else densidad
+    densidad_historica = tabla.attrs.get("densidad_historica", False)
     saldo.update(
         anio=registro["anio"], alcance=registro["alcance"], componentes=len(detecciones),
         densidad_kwp_por_m2_modulo=densidad, perdidas_pct=perdidas, clima=clima,
+        densidad_media_kwp_por_m2_modulo=densidad_media, densidad_historica=densidad_historica,
         geometria_sin_lidar=tabla.attrs["metodo_geometria"],
         cobertura_procesada_m2=float(cobertura.area), area_bruta_m2=float(detecciones.area.sum()),
         componentes_lidar=int(tabla.loc[tabla.inclinacion_lidar.notna(), "id_deteccion"].nunique()),
@@ -200,6 +212,7 @@ def publicar(tabla, mensual, municipios, detecciones, cobertura, registro, salid
         "servicio_ortofoto": servicio_ortofoto,
         "lidar": ruta_registrada(lidar) if lidar is not None else None, "procedencia_lidar": procedencia_lidar,
         "densidad_kwp_por_m2_modulo": densidad, "perdidas_pct": perdidas,
+        "densidad_media_kwp_por_m2_modulo": densidad_media, "densidad_historica": densidad_historica,
         "geometria": {
             "metodo_sin_lidar": tabla.attrs["metodo_geometria"],
             "perfiles_cubiertas": tabla.attrs["perfiles_cubiertas"],

@@ -35,13 +35,17 @@ metrica("Área estimada de módulos", numero.format(t.area_modulos_estimada_m2 /
 metrica("Potencia pico estimada", numero.format(t.potencia_kwp / 1e3) + " MWp");
 metrica("Producción climática estimada", numero.format(t.produccion_kwh / 1e6) + " GWh/año");
 const clima = DATOS.hipotesis.pv.periodo;
+const densidadResto = numero.format(1000 * DATOS.hipotesis.densidad_kwp_por_m2_modulo);
+const densidadTexto = DATOS.hipotesis.densidad_historica
+  ? "Densidad nominal media de " + numero.format(1000 * DATOS.hipotesis.densidad_media_kwp_por_m2_modulo) +
+    " Wp/m² según la época observada y " + densidadResto + " Wp/m² para la superficie sin fecha."
+  : "Densidad STC de " + densidadResto + " Wp/m² de módulo.";
 const fraccion = area => numero.format(t.area_horizontal_m2 ? 100 * area / t.area_horizontal_m2 : 0) + " %";
 salida("hipotesis").textContent = entero.format(t.componentes) +
   " componentes detectados. Inclinación LiDAR aceptada para " +
   fraccion(t.area_lidar_m2) + " del área. Distribución de cubiertas para " +
   fraccion(t.area_distribucion_m2) + " y referencia plana para " +
-  fraccion(t.area_referencia_plana_m2) + ". Densidad STC de " +
-  numero.format(1000 * DATOS.hipotesis.densidad_kwp_por_m2_modulo) + " Wp/m² de módulo y pérdidas del " +
+  fraccion(t.area_referencia_plana_m2) + ". " + densidadTexto + " Pérdidas del " +
   numero.format(DATOS.hipotesis.perdidas_pct) + " %. " +
   (clima ? "Clima PVGIS " + clima.join("–") + "." : "");
 function mensual(municipio) {
