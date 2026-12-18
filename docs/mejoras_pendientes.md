@@ -1,8 +1,8 @@
-# Estado del proyecto
+# Estado y líneas de trabajo futuras
 
 ## Revisión manual de 2023
 
-La campaña vigente incorpora 12.198 recortes confirmados, incluidos 10.167 con ausencia de paneles. La edición manual se aplica por coordenadas antes de recalcular el LiDAR, la potencia y la producción. El visor identifica el origen de las huellas.
+La campaña v0.3.0 reúne 12.198 recortes confirmados, incluidos 10.167 con ausencia de paneles. El inventario y las series energéticas están publicados. La potencia principal incorpora la primera aparición de los paneles en los vuelos anteriores. El visor identifica el origen de las huellas.
 
 Al cerrar cada lote, registra cuántos recortes se han revisado, cuántos se incorporan al conjunto de datos y cuáles se descartan. Conserva el motivo de los descartes y las anotaciones vacías confirmadas. La documentación de un nuevo inventario deberá identificar la versión de sus huellas y las entradas que se usaron para recalcular sus tablas, figuras y estimaciones.
 

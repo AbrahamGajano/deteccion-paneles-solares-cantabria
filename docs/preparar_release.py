@@ -3,11 +3,13 @@
 import argparse
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import geopandas as gpd
 import pandas as pd
 
 from paneles_solares.rutas import RAIZ, huella_archivo, ruta_proyecto
@@ -62,12 +64,18 @@ def procedencia_modelos():
     }
 
 
-def cache_publicacion():
-    detalle = pd.read_csv(RAIZ / PUBLICACION / "energia_paneles.csv", usecols=CLAVES_PVGIS).drop_duplicates()
+def cache_publicacion(publicacion=PUBLICACION, incluir_pielagos=False):
+    detalle = pd.read_csv(RAIZ / publicacion / "energia_paneles.csv", usecols=CLAVES_PVGIS).drop_duplicates()
     rutas = []
     for fila in detalle.itertuples(index=False):
         for servicio, anio in (("PVcalc", None), ("seriescalc", 2023)):
             clave = json.dumps([URL_PVGIS, servicio, parametros(fila, anio)], sort_keys=True)
+            rutas.append(CACHE / (hashlib.sha256(clave.encode()).hexdigest() + ".json.gz"))
+    if incluir_pielagos:
+        from generar_figuras import GEOMETRIAS_PIELAGOS, parametros_pielagos
+
+        for angulo, aspecto, _, _ in GEOMETRIAS_PIELAGOS:
+            clave = json.dumps([URL_PVGIS, "seriescalc", parametros_pielagos(angulo, aspecto)], sort_keys=True)
             rutas.append(CACHE / (hashlib.sha256(clave.encode()).hexdigest() + ".json.gz"))
     return rutas
 
@@ -87,7 +95,7 @@ def empaquetar_yolo(destino):
     crear_zip(destino, rutas, {"modelos_yolo.json": json.dumps(fichas, indent=2)})
 
 
-def preparar(destino):
+def preparar_original(destino):
     destino.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destino) as temporal:
         temporal = Path(temporal)
@@ -121,7 +129,91 @@ def preparar(destino):
             print(f"{final.name} · {final.stat().st_size / 10**6:.1f} MB")
 
 
+def preparar_revision(destino, campania, version, evaluacion):
+    """Reúne la campaña revisada y las entradas que identifica su procedencia."""
+    publicacion = campania.resolve().relative_to(RAIZ)
+    ficha = json.loads((campania / "procedencia.json").read_text(encoding="utf-8"))
+    inferencia = ficha["inferencia"]
+    revision = inferencia["revision_manual"]
+    inventario = ruta_proyecto(ficha["inventario"]).relative_to(RAIZ)
+    automatica = ruta_proyecto(revision["inventario_automatico"]).relative_to(RAIZ)
+    manifiesto = ruta_proyecto(revision["manifiesto"]).relative_to(RAIZ)
+    historico = ruta_proyecto(ficha["tecnologia"]["manifiesto"]).relative_to(RAIZ)
+    lidar = ruta_proyecto(ficha["lidar"]).relative_to(RAIZ)
+    pesos = ruta_proyecto(inferencia["modelo"]).relative_to(RAIZ)
+    evaluacion = evaluacion.resolve().relative_to(RAIZ)
+    for ruta, sello in (
+        (inventario, ficha["inventario_sha256"]),
+        (automatica, revision["inventario_automatico_sha256"]),
+        (manifiesto, revision["manifiesto_sha256"]),
+        (historico, ficha["tecnologia"]["sha256"]),
+        (lidar, ficha["procedencia_lidar"]["resumen_sha256"]),
+        (pesos, inferencia["modelo_sha256"]),
+        (publicacion / "energia_paneles.csv", ficha["detalle_sha256"]),
+    ):
+        if huella_archivo(RAIZ / ruta) != sello:
+            raise ValueError(f"El archivo difiere de la procedencia: {ruta}")
+    test = json.loads((RAIZ / evaluacion / "evaluacion.json").read_text(encoding="utf-8"))
+    if test["pesos_sha256"] != inferencia["modelo_sha256"]:
+        raise ValueError("La evaluación corresponde a otros pesos")
+    entradas = [manifiesto, historico, lidar, lidar.with_suffix(".procedencia.json"),
+                Path("data/geografia/municipios_cantabria.gpkg")]
+    revisados = gpd.read_file(RAIZ / inventario, layer="recortes_revisados", ignore_geometry=True)
+    for fila in revisados.itertuples(index=False):
+        archivo = manifiesto.parent / "annotations" / f"{fila.tile_id}.json"
+        if huella_archivo(RAIZ / archivo) != fila.anotacion_sha256:
+            raise ValueError(f"La anotación difiere de la utilizada: {archivo}")
+        entradas.append(archivo)
+    entradas.extend(historico.parent / p for p in pd.read_csv(RAIZ / historico).anotacion)
+    for carpeta in (inventario.parent, automatica.parent, evaluacion):
+        entradas.extend(p.relative_to(RAIZ) for p in (RAIZ / carpeta).iterdir()
+                        if p.is_file() and p.suffix in (".gpkg", ".csv", ".json"))
+    resultados = [
+        p.relative_to(RAIZ) for p in campania.rglob("*")
+        if p.is_file() and p.relative_to(campania).parts[0] != "documentos"
+        and p.suffix in (".gpkg", ".csv", ".gz", ".json", ".html", ".png")
+    ]
+    base = f"cantabria-{version}"
+    destino.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destino) as temporal:
+        temporal = Path(temporal)
+        paquetes = {
+            f"{base}-resultados-2023.zip": resultados,
+            f"{base}-entradas-2023.zip": entradas,
+            f"{base}-cache-pvgis-2023.zip": cache_publicacion(publicacion, incluir_pielagos=True),
+        }
+        for nombre, rutas in paquetes.items():
+            archivo = temporal / nombre
+            crear_zip(archivo, rutas)
+            with ZipFile(archivo) as paquete:
+                if paquete.testzip() is not None or len(paquete.namelist()) != len(set(rutas)):
+                    raise ValueError(f"ZIP incompleto: {nombre}")
+            print(f"{nombre} · {len(set(rutas))} archivos", flush=True)
+        modelo = temporal / f"unet-resnet34-cantabria-2023-{version}.pt"
+        shutil.copyfile(RAIZ / pesos, modelo)
+        archivos = sorted(temporal.iterdir())
+        sumas = temporal / "SHA256SUMS.txt"
+        sumas.write_text("".join(f"{huella_archivo(p)}  {p.name}\n" for p in archivos), encoding="utf-8")
+        for archivo in (*archivos, sumas):
+            final = destino / archivo.name
+            archivo.replace(final)
+            print(f"{final.name} · {final.stat().st_size / 1e6:.1f} MB", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--salida", type=ruta_proyecto, default=ruta_proyecto("outputs/publicacion"))
-    preparar(parser.parse_args().salida)
+    parser.add_argument("--version", default="v0.3.0")
+    parser.add_argument("--campania", type=ruta_proyecto)
+    parser.add_argument("--evaluacion", type=ruta_proyecto,
+                        default=ruta_proyecto("runs/evaluacion/unet_kaggle_2026-12-12"))
+    parser.add_argument("--salida", type=ruta_proyecto)
+    args = parser.parse_args()
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", args.version):
+        parser.error("--version debe tener el formato vX.Y.Z")
+    if args.version == "v0.1.0":
+        preparar_original(args.salida or ruta_proyecto("outputs/publicacion"))
+    else:
+        nombre_campania = "kaggle-2026-12-12-final" if args.version == "v0.2.0" else args.version
+        campania = args.campania or ruta_proyecto(f"runs/campanias/2023/{nombre_campania}")
+        preparar_revision(args.salida or ruta_proyecto(f"outputs/publicacion/{args.version}"),
+                           campania, args.version, args.evaluacion)

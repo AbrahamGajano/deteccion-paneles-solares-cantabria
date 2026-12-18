@@ -15,7 +15,7 @@ from paneles_solares.datos.inventario import CAPA_REVISION
 from paneles_solares.datos.tecnologia import ESCENARIOS, resumen_observado, ventanas_revisadas
 from paneles_solares.rutas import RAIZ, huella_archivo, ruta_proyecto
 
-PUBLICACION = RAIZ / "runs/campanias/2023_publicada"
+PUBLICACION = RAIZ / "runs/campanias/2023/v0.3.0"
 
 
 def leer_json(ruta):
@@ -82,8 +82,26 @@ def main(con_panel=True, carpeta=PUBLICACION, panel_compartido=None):
     assert huella_archivo(carpeta / "energia_paneles.csv") == ficha["detalle_sha256"]
     iguales(detecciones.union_all().area, regional["area_horizontal_m2"])
     iguales(cobertura.area.sum(), regional["cobertura_procesada_m2"])
-    iguales(detalle.potencia_kwp, regional["densidad_kwp_por_m2_modulo"] * detalle.area_horizontal_m2 /
-            np.cos(np.deg2rad(detalle.inclinacion_aplicada)))
+    area_modulos = detalle.area_horizontal_m2 / np.cos(np.deg2rad(detalle.inclinacion_aplicada))
+    densidad = regional["densidad_kwp_por_m2_modulo"]
+    historica = regional.get("densidad_historica", False)
+    if historica:
+        densidades = {int(a): valor for a, valor in historia["densidades_mercado_kwp_m2"].items()}
+        columnas_epoca = [col for col in detalle.columns if col.startswith("fraccion_visible_")]
+        fracciones = detalle[columnas_epoca]
+        assert fracciones.ge(-1e-8).all().all() and fracciones.sum(axis=1).le(1 + 1e-8).all()
+        por_epoca = [
+            densidades[max(a for a in densidades if a <= int(col.removeprefix("fraccion_visible_")))]
+            for col in columnas_epoca
+        ]
+        nominal = fracciones.to_numpy() @ np.asarray(por_epoca) + densidad * (1 - fracciones.sum(axis=1).clip(0, 1))
+        iguales(detalle.densidad_nominal_kwp_m2, nominal)
+        iguales(detalle.potencia_kwp_uniforme, area_modulos * densidad)
+        iguales(detalle.potencia_kwp, area_modulos * nominal)
+    else:
+        iguales(detalle.potencia_kwp, area_modulos * densidad)
+    if "densidad_media_kwp_por_m2_modulo" in regional:
+        iguales(regional["densidad_media_kwp_por_m2_modulo"], detalle.potencia_kwp.sum() / area_modulos.sum())
     iguales(detalle.area_evidencia_previa_m2 + detalle.area_sin_fecha_inferida_m2, detalle.area_horizontal_m2)
     assert detalle.area_evidencia_previa_m2.le(detalle.area_revisada_previa_m2 + 1e-6).all()
     assert detalle.area_ausencia_marcada_m2.le(detalle.area_revisada_previa_m2 + 1e-6).all()
@@ -100,12 +118,14 @@ def main(con_panel=True, carpeta=PUBLICACION, panel_compartido=None):
                 "area_evidencia_previa_m2", "area_sin_fecha_inferida_m2",
                 "area_revisada_previa_m2", "area_ausencia_marcada_m2"]
     columnas += [f"{m}_{e}" for e in ESCENARIOS for m in ("nominal_kwp", "efectiva_kw", "produccion_kwh")]
+    if historica:
+        columnas.extend(("potencia_kwp_uniforme", "produccion_kwh_uniforme"))
     for nombre in columnas:
         iguales(detalle.groupby("id_deteccion")[nombre].sum().reindex(detecciones.index), detecciones[nombre])
         iguales(detalle.groupby("codigo")[nombre].sum().reindex(resumen.index, fill_value=0), resumen[nombre])
         iguales(municipios[nombre].reindex(resumen.index), resumen[nombre])
         iguales(resumen[nombre].sum(), regional[nombre])
-    for nombre in ("produccion_kwh", *(f"produccion_kwh_{e}" for e in ESCENARIOS)):
+    for nombre in (c for c in columnas if c.startswith("produccion_kwh")):
         iguales(mensual.groupby("codigo")[nombre].sum().reindex(resumen.index, fill_value=0), resumen[nombre])
     densidades = pd.read_csv(carpeta / "densidad_municipal_2023.csv", dtype={"codigo": str}).set_index("codigo")
     iguales(densidades.area_horizontal_m2, resumen.area_horizontal_m2.reindex(densidades.index))
@@ -129,6 +149,8 @@ def main(con_panel=True, carpeta=PUBLICACION, panel_compartido=None):
     n = horarias(series, info["produccion_kwh"], 2023)
     for e in ESCENARIOS:
         assert horarias(series / e, info[f"produccion_kwh_{e}"], 2023) == n
+    if historica:
+        assert horarias(series / "uniforme", info["produccion_kwh_uniforme"], 2023) == n
     if con_panel:
         archivo_panel = carpeta / "panel_indicadores.html"
         html = archivo_panel.read_text(encoding="utf8")

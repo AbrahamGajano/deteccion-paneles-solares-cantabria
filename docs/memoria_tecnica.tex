@@ -30,6 +30,32 @@ El procedimiento delimita superficies fotovoltaicas en la ortofoto de 2023. Comb
 
 \tableofcontents
 
+\section{Cómo se organiza el programa}
+
+El proyecto está escrito en Python. Cada fase guarda sus resultados en archivos que puede leer la siguiente. Esto permite corregir una anotación o recalcular la energía a partir de las huellas ya obtenidas.
+
+\begin{center}\small
+\begin{tabular}{c}
+\fbox{\shortstack{Geografía y U-Net\\\texttt{geografia}, \texttt{modelos}}}
+\(\longrightarrow\)
+\fbox{\shortstack{Revisión manual\\\texttt{etiquetado}, \texttt{datos}}}
+\(\longrightarrow\)
+\fbox{\shortstack{Planos LiDAR\\\texttt{lidar}}}
+\\[.4em]
+\(\downarrow\) \\[.2em]
+\fbox{\shortstack{Superficie, potencia y PVGIS\\\texttt{campania}, \texttt{visualizacion}}}
+\(\longrightarrow\)
+\fbox{\shortstack{Inventario y tablas\\GeoPackage, CSV, JSON}}
+\\[.4em]
+\(\downarrow\) \\[.2em]
+\fbox{\shortstack{Visor HTML y documentos\\Leaflet, JavaScript y LaTeX}}
+\end{tabular}
+\end{center}
+
+El módulo \path{campania.py} coordina el inventario, el LiDAR y la energía. Las ortofotos, las nubes de puntos y las etiquetas están en \path{data/}. Las ejecuciones se guardan en \path{runs/} y cada campaña conserva una ficha con sus entradas y supuestos.
+
+Python incorpora las geometrías y las tablas al HTML como JSON comprimido. Leaflet dibuja las huellas y JavaScript controla filtros y gráficas. El navegador abre el archivo y solicita la ortofoto al servicio cartográfico.
+
 \section{Entradas, unidades y cobertura}
 
 \subsection{Fuentes de datos}
@@ -159,7 +185,7 @@ A_m=A_h\sum_s w_s\sec\beta_s,\qquad \sum_s w_s=1.
 \]
 PVGIS recibe el azimut central del sector y la inclinación media ponderada por superficie de módulos. Sin azimut se usa rendimiento plano. Para las huellas sin plano aceptado fuera de esa clase se usa geometría plana. La validación dejando municipios fuera evalúa transferencia entre donantes observados. Los retornos ausentes o ambiguos pueden tener otra distribución.
 
-La referencia homogénea de 2023 es \(P_{200}=0{,}200\,A_m\), con densidad en \(\mathrm{kWp/m^2}\). La eficiencia de módulo \(\eta\) equivale a densidad \(\eta G_{\rm STC}\), con \(G_{\rm STC}=1\,\mathrm{kW/m^2}\). Se adopta 200 Wp/m\(^2\) como referencia común de mercado para comparar emplazamientos con una misma densidad. La tecnología de cada época se ensaya aparte. \cite{eficiencia,eficienciaantigua}
+La eficiencia del módulo \(\eta\) se traduce en potencia por superficie mediante \(\eta G_{\rm STC}\), con \(G_{\rm STC}=1\,\mathrm{kW/m^2}\). Como referencia uniforme se conserva \(P_{200}=0{,}200\,A_m\), es decir, 200 Wp/m\(^2\). La estimación principal aplica además las densidades propias de cada época cuando existe evidencia histórica. \cite{eficiencia,eficienciaantigua}
 
 Por ejemplo, una huella de 100 m\(^2\) a \(30^\circ\) corresponde a unos 115,5 m\(^2\) de módulos y 23,1 kWp nominales DC. Si el rendimiento anual estimado para esa geometría fuese de 1\,000 kWh/kWp, la energía resultante sería de 23,1 MWh. Los kWp describen la potencia nominal y los kWh suman la producción durante un periodo.
 
@@ -180,12 +206,19 @@ Para una época de fabricación contemplada \(v\), sea \(\rho_v=\eta_vG_{\rm STC
 \]
 Las densidades de mercado del JRC son 147, 163, 177, 200 y 218 Wp/m\(^2\) para 2010, 2014, 2017, 2020 y 2023. Jordan et al.\ sitúan la mediana de degradación de silicio cristalino en 0,5--0,6\% anual y la media en 0,8--0,9\%. Se usan 0,5\% y 0,9\% como referencias de sensibilidad. Las tasas y densidades de catálogo individuales pueden quedar fuera de estos escenarios. \cite{eficiencia,eficienciaantigua,degradacion}
 
+La potencia nominal de la estimación principal se calcula para cada porción mediante
+\[
+P_{\mathrm{estimada}}=A_m\left(f_*\rho_*+\sum_a f_a\rho_a\right),
+\qquad \rho_*=0{,}200\ \mathrm{kWp/m^2}.
+\]
+Se aplican 163, 177 y 200 Wp/m\(^2\) a las superficies cuya primera evidencia es de 2014, 2017 y 2020 respectivamente. Al resto, cuya fecha sigue abierta, se le asignan 200 Wp/m\(^2\). Se estima la densidad media ponderada a partir de la superficie de módulos. Esta estimación supone persistencia en los lugares observados y mantiene las pérdidas de sistema del 14\,\%. Los escenarios siguientes permiten estudiar también la degradación.
+
 Para persistencia se evalúa un escenario inferior condicionado a tecnología de 2010 o posterior, con \(\rho_{2010}\) y \(d=0{,}009\). En el extremo superior se asigna a cada porción su densidad más reciente permitida y \(d=0{,}005\):
 \[
 P_{{\rm nom},+}=A_m\left(f_*\rho_y+\sum_a f_a\rho_a\right),\quad
 P_{{\rm ef},+}=A_m\left(f_*\rho_y+\sum_a f_a\rho_a(1-0{,}005)^{y-a}\right).
 \]
-La adquisición de un módulo anterior a 2010 podría dar valores inferiores al escenario bajo. La hipótesis de renovación integral elimina la restricción temporal en toda el área y da \(A_m\rho_y\) como nominal y efectivo. Sin fichas, fechas de sustitución o una muestra probabilística por época, los tres escenarios difieren por supuestos deliberados. No se publican una media o probabilidades de antigüedad regional.
+La adquisición de un módulo anterior a 2010 podría dar valores inferiores al escenario bajo. Si todos los módulos se hubieran renovado, se aplicaría \(A_m\rho_y\) como potencia nominal y efectiva. Estos supuestos permiten ver cuánto cambia la energía. La edad de las zonas sin fecha conocida sigue abierta hasta disponer de fichas de instalación o de una muestra representativa.
 
 \section{PVGIS y series horarias}
 Las consultas usan SARAH3, silicio cristalino, montaje ventilado, horizonte del terreno y 1 kWp de referencia. El punto municipal se pondera con el área de inferencia original, para compartir la misma referencia meteorológica entre escenarios. Los pasos angulares de consulta son \(5^\circ\) y \(15^\circ\). El área usa la inclinación continua. Para el aspecto se corrige la convergencia UTM, se restan \(180^\circ\) al rumbo geográfico y se lleva el resultado a \([-180^\circ,180^\circ)\). El sur es cero y el este negativo. \cite{pvgis}

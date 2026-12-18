@@ -20,7 +20,7 @@
 {\small Diciembre de 2026}
 \end{center}
 
-El proyecto empezó como una prueba para localizar paneles en ortofotos. Las primeras revisiones mostraron que también hacía falta dibujar bien los contornos para medir la superficie que ocupaban. Esa decisión guio tanto el etiquetado como la elección del modelo.
+El proyecto empezó como una prueba para localizar paneles en ortofotos. Las primeras revisiones mostraron que medir su superficie exigía dibujar bien los contornos. Esa decisión guio el etiquetado y la elección del modelo.
 
 \section*{De una primera prueba a un modelo local}
 
@@ -30,19 +30,18 @@ Se compararon varias segmentaciones con las mismas imágenes de test. La U-Net c
 
 \section*{Revisión de los vuelos anteriores}
 
-Para reconstruir lo visible en 2014, 2017 y 2020 se buscaron emplazamientos a partir de la ortofoto de 2023 y se volvió a los mismos lugares en los vuelos anteriores. Al cambiar de ortofoto se observaban saltos y omisiones en las detecciones. Los contornos de esos recortes se dibujaron a mano y se guardaron con su posición. De ahí sale el seguimiento por lugares que se puede consultar en el visor.
+Se buscaron emplazamientos en la ortofoto de 2023 y se volvió a los mismos lugares en los vuelos de 2014, 2017 y 2020. Al cambiar de vuelo aparecían saltos y omisiones del modelo. Los contornos se dibujaron a mano y se guardaron con su posición. El visor permite consultar ese seguimiento.
 
 \section*{Del seguimiento a la cobertura regional}
 
-La búsqueda de 2023 se amplió desde una selección que se apoyaba en edificios hasta toda la ortofoto disponible en el ámbito procesado. Así se incluyeron también paneles en aparcamientos y suelo abierto. Se usaron las máscaras regionales para medir la superficie y se recurrió al LiDAR para estimar la pendiente y el rumbo cuando la nube de puntos daba apoyo suficiente. Sobre esa geometría se incorporaron la estimación energética con PVGIS y los perfiles horarios.
+La búsqueda de 2023 se amplió desde los edificios a toda la ortofoto del ámbito procesado. Así se incluyeron paneles en aparcamientos y suelo abierto. Las máscaras midieron la superficie y el LiDAR aportó la pendiente y el rumbo en los casos con puntos suficientes. PVGIS permitió estimar la energía y los perfiles horarios.
 
 \section*{La revisión manual entra en el inventario}
 
 La revisión de cada recorte permitió corregir contornos, quitar falsos positivos y dibujar paneles omitidos. En diciembre de 2026 se evaluó un nuevo modelo de Kaggle sobre las mismas 988 teselas del test local. Su Dice subió de \(0{,}856\) a \(0{,}878\). Después se pasó por toda Cantabria y se guardó esa predicción para poder compararla.
 
-El inventario vigente aplica 12\,198 recortes confirmados. En ellos mandan las etiquetas manuales, también cuando se confirmó que no había paneles. En el resto se usa la nueva U-Net. Se ajustó el LiDAR sobre estas huellas y se recalcularon el área, la potencia, la energía y el visor.
+El inventario vigente aplica 12\,198 recortes confirmados. En ellos mandan las etiquetas manuales, también cuando se confirmó que no había paneles. En el resto se usa la nueva U-Net. Se ajustó el LiDAR y se estimó la potencia según la primera aparición de los paneles en los vuelos anteriores. Así se aprovecha la evidencia sobre la antigüedad que se había reunido.
 
-\medskip
-La memoria técnica recoge la evaluación de los modelos y los criterios de cálculo. El análisis presenta las cifras de la publicación de 2023 y las observaciones de los vuelos anteriores.
+La memoria técnica explica el cálculo y el análisis reúne los resultados de 2023 y los vuelos anteriores.
 
 \end{document}

@@ -2,7 +2,7 @@
 
 ## Geografía y geometrías
 
-Ejecuta los ejemplos desde la raíz con el entorno del proyecto instalado. Si ya tienes la entrega de 2023 y quieres comprobarla o recalcularla, sigue primero los comandos del README. [Instalación y reproducción](../README.md#reproducir-la-publicación)
+Ejecuta los ejemplos desde la raíz con el entorno del proyecto instalado. Usa `$python = ".\.venv\Scripts\python.exe"` en PowerShell para los comandos de esta guía. Si quieres consultar los resultados ya calculados, empieza por las descargas del README. [Instalación y reproducción](../README.md#reproducir-la-publicación)
 
 ```powershell
 .\.venv\Scripts\python.exe -m paneles_solares.geografia.municipios
@@ -23,7 +23,7 @@ Las ventanas contienen aproximadamente 76,8 m por lado. El lado en píxeles se o
 | `inventario.gpkg` | Huellas con su origen, recortes revisados, cobertura efectiva y municipios con indicadores. |
 | `resumen_regional.json` | Ámbito, cobertura efectiva, componentes y totales regionales. |
 | `resumen_municipal.csv` | Área, potencia y energía por municipio. El recuento regional es de IDs únicos. Un ID en varios municipios puede figurar una vez en cada uno. |
-| `energia_paneles.csv` | Detalle por huella, municipio y perfil de geometría. Cada fila de una cubierta imputada contiene parte del área, potencia y energía. |
+| `energia_paneles.csv` | Área, primera aparición, densidad nominal, potencia y energía por huella, municipio y geometría aplicada. |
 | `produccion_mensual.csv` | Energía mensual climatológica, en kWh. |
 | `lidar_publicado.csv` | Estado e inclinación y azimut aceptados, por huella vigente. |
 | `procedencia.json` | Origen de los datos y configuración de estimación. |
@@ -44,7 +44,9 @@ Para regenerar el HTML, ejecuta `python -m paneles_solares.visualizacion.panel_i
 
 ## Lectura de las estimaciones
 
-PVGIS usa una referencia municipal ponderada por área, silicio cristalino, horizonte del terreno, montaje ventilado y un sistema de 1 kWp. La potencia DC estimada multiplica el área de módulos por la densidad del escenario. PVGIS aplica las pérdidas una vez. La producción se refiere a un parque fijo operando todo el periodo meteorológico de la estimación. Las fechas de adquisición de la ortofoto determinan la población observada y se gestionan de forma independiente al año meteorológico.
+PVGIS proporciona la producción de un sistema de 1 kWp por emplazamiento, inclinación y orientación. Se multiplica esa producción por la potencia estimada de los módulos, aplicando las pérdidas una sola vez. La simulación mantiene fijo el parque visible en la ortofoto durante el periodo meteorológico elegido.
+
+Con `--densidad-historica`, el cálculo principal pondera la densidad por la primera evidencia de paneles en cada porción y aplica 200 Wp/m² al resto. Los campos `potencia_kwp_uniforme` y `produccion_kwh_uniforme` conservan la comparación con 200 Wp/m² en toda la superficie. La densidad nominal aplicada a cada fila queda en `densidad_nominal_kwp_m2`. La procedencia indica la media regional y la densidad de la superficie sin fecha.
 
 `origen_geometria` identifica el plano LiDAR aceptado, la distribución de cubiertas o la referencia plana. `proporcion_geometria` es la fracción del área de la pieza municipal asignada a cada perfil. Para reconstruir los totales por huella, suma las magnitudes de sus filas. La procedencia conserva los perfiles y el criterio de aplicación.
 
@@ -120,34 +122,38 @@ La promoción verifica que los pesos encajan en ResNet34, guarda una copia por S
 
 ## Recalcular Cantabria 2023 con revisión manual
 
-Ejecuta cada bloque desde la raíz del proyecto y espera a que termine antes de pasar al siguiente. La primera pasada lee las 957.468 teselas del índice de 2023. Si se interrumpe, repite el mismo comando para recuperar el avance de la última hoja guardada.
+Para repetir el flujo completo, elige carpetas nuevas. La primera pasada lee las 957.468 teselas del índice de 2023. Si se interrumpe, repite el mismo comando para recuperar el avance de la última hoja guardada.
 
 ~~~powershell
-.\.venv\Scripts\python.exe -u -X utf8 -m paneles_solares.modelos.indicadores_unet --anio 2023 --indice data/manifests/teselas.csv --pesos runs/entrenamiento/unet_resnet34/kaggle-2026-12-12/best.pt --salida runs/indicadores/2023/kaggle-2026-12-12
+$prediccion = 'runs/indicadores/2023/repeticion'
+$corregida = 'runs/indicadores/2023/repeticion-corregida'
+& $python -u -X utf8 -m paneles_solares.modelos.indicadores_unet --anio 2023 --indice data/manifests/teselas.csv --pesos runs/entrenamiento/unet_resnet34/kaggle-2026-12-12/best.pt --salida $prediccion
 ~~~
 
 La fusión toma las anotaciones LabelMe válidas y confirmadas en el pool de 2023. En los solapes aplica primero las tandas nuevas. Dentro del mismo grupo asigna prioridad a los recortes positivos y usa el identificador de recorte para resolver el resto. Su GeoPackage conserva la cobertura de inferencia, la capa de recortes aplicados y el campo `origen_deteccion` de cada huella.
 
 ~~~powershell
-.\.venv\Scripts\python.exe -u -X utf8 -m paneles_solares.datos.corregir_inventario --inventario runs/indicadores/2023/kaggle-2026-12-12/detecciones.gpkg --salida runs/indicadores/2023/kaggle-2026-12-12-corregido
+& $python -u -X utf8 -m paneles_solares.datos.corregir_inventario --inventario "$prediccion/detecciones.gpkg" --salida $corregida
 ~~~
 
 El publicador reutiliza ventanas LiDAR completas y descarga el contexto faltante. Ajusta los planos sobre las huellas corregidas y genera los cálculos, las series y el visor. PVGIS utiliza la caché disponible y consulta el servicio para las referencias nuevas.
 
 ~~~powershell
-.\.venv\Scripts\python.exe -u -X utf8 -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --recalcular-lidar --preparacion-lidar data/lidar/preparacion data/lidar/recortes_parciales --completar-lidar --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --anio-meteo 2023 --salida runs/campanias/2023/kaggle-2026-12-12-corregido
+& $python -u -X utf8 -m paneles_solares.campania --anio 2023 --inventario "$corregida/detecciones.gpkg" --recalcular-lidar --preparacion-lidar data/lidar/preparacion data/lidar/recortes_parciales --completar-lidar --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --densidad-historica --anio-meteo 2023 --salida runs/campanias/2023/repeticion
 ~~~
 
 La edición final reutiliza los ajustes que ya se calcularon sobre el GeoPackage corregido. Para repetir sus cálculos con los paquetes de entradas y caché descomprimidos, usa una salida nueva.
 
 ~~~powershell
-& $python -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --lidar runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --anio-meteo 2023 --solo-cache --salida runs/campanias/2023/kaggle-2026-12-12-reproducida
+& $python -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg --lidar runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --densidad-historica --anio-meteo 2023 --solo-cache --salida runs/campanias/2023/v0.3.0-reproducida
+& $python docs/generar_figuras.py --campania runs/campanias/2023/v0.3.0-reproducida --solo-tablas
+& $python docs/verificar_publicacion.py --campania runs/campanias/2023/v0.3.0-reproducida
 ~~~
 
 Genera las figuras, verifica la campaña y compila los PDFs en su propia carpeta. Las fuentes y figuras de partida se copian para tener también las ilustraciones de referencia que el generador no recalcula.
 
 ~~~powershell
-$campania = 'runs/campanias/2023/kaggle-2026-12-12-final'
+$campania = 'runs/campanias/2023/v0.3.0'
 $documentos = Join-Path $campania 'documentos'
 New-Item -ItemType Directory -Force $documentos | Out-Null
 Copy-Item -Path 'docs/historial_proyecto.tex','docs/memoria_tecnica.tex','docs/analisis_resultados.tex' -Destination $documentos -ErrorAction Stop
@@ -168,6 +174,29 @@ try {
     Pop-Location
 }
 ~~~
+
+## Reproducir entregas anteriores
+
+Para verificar la [entrega v0.1.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.1.0), descarga los tres archivos en la raíz y ejecuta estos comandos.
+
+~~~powershell
+& $python -m zipfile -e cantabria-v0.1.0-entradas-2023.zip .
+& $python -m zipfile -e cantabria-v0.1.0-resultados-2023.zip .
+Copy-Item cantabria-v0.1.0-inventario-2023.gpkg runs/campanias/2023_publicada/inventario.gpkg
+& $python docs/verificar_publicacion.py --campania runs/campanias/2023_publicada
+~~~
+
+Para recalcular esa entrega, extrae también su caché. Los ajustes y las anotaciones históricas ya están en el ZIP de entradas.
+
+~~~powershell
+& $python -m zipfile -e cantabria-v0.1.0-cache-pvgis-2023.zip .
+$salida = 'runs/campanias/2023/reproducida-v0.1.0'
+& $python -m paneles_solares.campania --anio 2023 --inventario runs/indicadores/unet_actual/detecciones.gpkg --lidar runs/campanias/lidar_regional_2023/ajustes.csv --anotaciones-historicas data/datasets/seguimiento/labelme/manifest.csv --anio-meteo 2023 --solo-cache --salida $salida
+& $python docs/generar_figuras.py --campania $salida --solo-tablas
+& $python docs/verificar_publicacion.py --campania $salida
+~~~
+
+La [entrega v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0) usa las huellas revisadas con la potencia uniforme. Puedes verificarla con `--campania runs/campanias/2023/kaggle-2026-12-12-final`. Para reproducir los cálculos usa el comando de la campaña revisada con una carpeta nueva y una densidad uniforme de 200 Wp/m² (omite `--densidad-historica`).
 
 ## Preparar el próximo vuelo
 

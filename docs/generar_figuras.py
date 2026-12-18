@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt
 
 
 RAIZ = Path(__file__).resolve().parents[1]
-CAMPANIA = RAIZ / "runs/campanias/2023/kaggle-2026-12-12-final"
+CAMPANIA = RAIZ / "runs/campanias/2023/v0.3.0"
 DOCUMENTOS = RAIZ / "docs"
 FIGURAS = DOCUMENTOS / "figuras"
 AZUL = "#236a91"
@@ -49,16 +49,22 @@ def numero(valor, decimales=2, millares="."):
     return f"{valor:,.{decimales}f}".replace(",", " ").replace(".", ",").replace(" ", millares)
 
 
+GEOMETRIAS_PIELAGOS = [(30, -90, "Este", AZUL), (30, 0, "Sur", VERDE),
+                      (30, 90, "Oeste", "#984e20"), (10, 0, "Sur", "#674a92")]
+
+
+def parametros_pielagos(angulo, aspecto):
+    entrada = SimpleNamespace(latitud=43.407229, longitud=-3.943124, inclinacion_pvgis=angulo,
+                              aspecto_pvgis=aspecto, perdidas_pct=14)
+    return parametros(entrada, 2023)
+
+
 def comparar_geometrias():
     """Controla emplazamiento y meteorología, variando solo la geometría."""
-    datos = [(30, -90, "Este", AZUL), (30, 0, "Sur", VERDE),
-             (30, 90, "Oeste", "#984e20"), (10, 0, "Sur", "#674a92")]
     fig, (horas, meses) = plt.subplots(2, 1, figsize=(8.4, 5.2), layout="constrained")
     cifras = {}
-    for angulo, aspecto, nombre, color in datos:
-        entrada = SimpleNamespace(latitud=43.407229, longitud=-3.943124, inclinacion_pvgis=angulo,
-                                  aspecto_pvgis=aspecto, perdidas_pct=14)
-        serie = referencia(RAIZ / "runs/cache_pvgis", "seriescalc", parametros(entrada, 2023), solo_cache=True)
+    for angulo, aspecto, nombre, color in GEOMETRIAS_PIELAGOS:
+        serie = referencia(RAIZ / "runs/cache_pvgis", "seriescalc", parametros_pielagos(angulo, aspecto), solo_cache=True)
         julio = serie[serie.index.month == 7]
         perfil = julio.groupby(julio.index.hour).mean()
         mensual = serie.groupby(serie.index.month).sum()
@@ -382,9 +388,12 @@ def origen_geometria(totales, colores, etiquetas):
 def energia_anual(series):
     casos = ["Referencia 200 Wp/m²", "Persistencia baja", "Persistencia alta", "Renovación integral"]
     claves = ["produccion_kwh", *(f"produccion_kwh_{e}" for e in ESCENARIOS)]
+    if "produccion_kwh_uniforme" in series:
+        casos[:1] = ["Estimación por época", "Referencia uniforme 200 Wp/m²"]
+        claves.insert(1, "produccion_kwh_uniforme")
     energia = [series[c] / 1e6 for c in claves]
-    fig, ax = plt.subplots(figsize=(8.3, 2.55), layout="constrained")
-    barras = ax.barh(casos, energia, color=[AZUL, "#78a6bb", "#78a6bb", "#78a6bb"], height=.58)
+    fig, ax = plt.subplots(figsize=(8.3, 2.8), layout="constrained")
+    barras = ax.barh(casos, energia, color=[AZUL] + ["#78a6bb"] * (len(casos) - 1), height=.58)
     ax.bar_label(barras, labels=[numero(x, 1) for x in energia], fontsize=10, padding=4)
     ax.invert_yaxis()
     ax.set(xlabel="Energía simulada con meteorología de 2023 (GWh)", xlim=(0, max(energia) * 1.15))
@@ -436,21 +445,25 @@ def evidencia(total):
 
 def sensibilidad(total, escribir_tablas=True):
     filas = []
+    potencia_uniforme = total.get("potencia_kwp_uniforme", total["potencia_kwp"])
+    energia_uniforme = total.get("produccion_kwh_uniforme", total["produccion_kwh"])
     for densidad in (.163, .2, .218):
-        filas.append((f"{densidad * 1000:g} Wp/m²", total["potencia_kwp"] * densidad / .2,
-                      total["produccion_kwh"] * densidad / .2))
+        filas.append((f"{densidad * 1000:g} Wp/m²", potencia_uniforme * densidad / .2,
+                      energia_uniforme * densidad / .2))
     for perdida in (.10, .20):
         filas.append((f"Pérdidas del {perdida:.0%}", total["potencia_kwp"],
                       total["produccion_kwh"] * (1 - perdida) / .86))
     for escenario in ESCENARIOS:
         filas.append((escenario, total[f"nominal_kwp_{escenario}"], total[f"produccion_kwh_{escenario}"]))
+    if total.get("densidad_historica"):
+        filas.append(("Estimación por época", total["potencia_kwp"], total["produccion_kwh"]))
     tabla = pd.DataFrame(filas, columns=["supuesto", "potencia_kwp", "produccion_kwh"])
     if escribir_tablas:
         tabla.to_csv(CAMPANIA / "sensibilidad.csv", index=False)
     return tabla
 
 
-def cifras(total, tabla_sensibilidad, series, manuales, sectores, territorio, lecturas, revision=None):
+def cifras(total, tabla_sensibilidad, series, manuales, sectores, territorio, lecturas, revision=None, detalle=None):
     altos, mayor = territorio
     aumento = total["area_modulos_estimada_m2"] - total["area_horizontal_m2"]
     magnitudes = {
@@ -460,7 +473,7 @@ def cifras(total, tabla_sensibilidad, series, manuales, sectores, territorio, le
         "AumentoArea": numero(aumento, 0, r"\,"),
         "AumentoAreaPct": numero(100 * aumento / total["area_horizontal_m2"], 1),
         "Componentes": numero(total["componentes"], 0, r"\,"),
-        "PotenciaComun": numero(total["potencia_kwp"] / 1e3, 1),
+        "PotenciaComun": numero(total["potencia_kwp"] / 1e3),
         "EnergiaClima": numero(total["produccion_kwh"] / 1e6),
         "EnergiaMeteo": numero(series["produccion_kwh"] / 1e6),
         "BrechaAnual": numero(abs(series["produccion_kwh"] - total["produccion_kwh"]) / 1e6),
@@ -497,6 +510,20 @@ def cifras(total, tabla_sensibilidad, series, manuales, sectores, territorio, le
         ficha_automatica = leer_json(prediccion.with_name("ejecucion.json"))
         magnitudes["AreaAutomaticaActual"] = numero(ficha_automatica["area_m2"], 0, r"\,")
         magnitudes["HuellasAutomaticasActual"] = numero(ficha_automatica["componentes"], 0, r"\,")
+    if total.get("densidad_historica"):
+        superficie = detalle.area_modulos_estimada_m2
+        anterior = 0.
+        for anio, nombre in ((2014, "Catorce"), (2017, "Diecisiete"), (2020, "Veinte")):
+            parte = float((superficie * detalle[f"fraccion_visible_{anio}"]).sum())
+            anterior += parte
+            magnitudes["Cuota" + nombre] = numero(100 * parte / superficie.sum())
+        magnitudes.update(
+            CuotaDesconocida=numero(100 * (1 - anterior / superficie.sum())),
+            DensidadMedia=numero(1000 * total["densidad_media_kwp_por_m2_modulo"]),
+            PotenciaUniforme=numero(total["potencia_kwp_uniforme"] / 1e3),
+            EnergiaUniforme=numero(series["produccion_kwh_uniforme"] / 1e6),
+            CambioPotencia=numero(100 * (1 - total["potencia_kwp"] / total["potencia_kwp_uniforme"])),
+        )
     (DOCUMENTOS / "resultados_2023.tex").write_text(
         "% Generado por docs/generar_figuras.py\n" +
         "".join(r"\newcommand{\%s}{%s}" % par + "\n" for par in magnitudes.items()), encoding="utf8",
@@ -510,7 +537,7 @@ def main(solo_tablas=False, solo_figuras=False):
     if (datos["anio"], datos["alcance"], datos["densidad_kwp_por_m2_modulo"], datos["perdidas_pct"]) != (
         2023, "regional", .2, 14,
     ):
-        raise ValueError("Estos documentos usan la referencia regional de 2023, con 200 Wp/m² y 14 % de pérdidas")
+        raise ValueError("Estos documentos requieren la campaña regional de 2023 y su referencia base de 200 Wp/m² y 14 % de pérdidas")
     horarias = CAMPANIA / "horarias/2023"
     series = leer_json(horarias / "procedencia.json")
     archivo_detalle = CAMPANIA / "energia_paneles.csv"
@@ -544,7 +571,7 @@ def main(solo_tablas=False, solo_figuras=False):
     evidencia(datos)
     lecturas.update(comparar_geometrias(), RecortesComunes=numero(len(comun), 0, r"\,"))
     cifras(datos, sensibilidad(datos, escribir_tablas=not solo_figuras), series, manuales, sectores,
-           municipios, lecturas, revision)
+           municipios, lecturas, revision, detalle)
 
 
 if __name__ == "__main__":

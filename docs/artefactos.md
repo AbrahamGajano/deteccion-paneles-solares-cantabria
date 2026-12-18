@@ -2,17 +2,22 @@
 
 ## Campaña revisada de 2023
 
-El inventario vigente está en `runs/campanias/2023/kaggle-2026-12-12-final/`. Su GeoPackage contiene las detecciones, la cobertura procesada, los recortes revisados y los indicadores municipales. En `detecciones`, el campo `origen_deteccion` identifica si la huella procede de LabelMe o de U-Net. [Visor compartible](panel_indicadores.html)
+El inventario vigente está en `runs/campanias/2023/v0.3.0/`. El GeoPackage se puede abrir en QGIS. Contiene las huellas, la cobertura del vuelo, los recortes revisados y los resultados por municipio. El campo `origen_deteccion` identifica las huellas de LabelMe y de U-Net. [Visor compartible](panel_indicadores.html)
 
-Los paquetes están disponibles en GitHub. Se extraen en la raíz del repositorio. Si quieres comprobar que un ZIP se descargó entero, puedes comparar su huella digital con la de `SHA256SUMS.txt`. [Descargas de v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0)
+Los paquetes están disponibles en GitHub. Extrae los ZIP en la raíz del repositorio. `SHA256SUMS.txt` permite comprobar que las descargas son idénticas a los archivos publicados. [Descargas de v0.3.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.3.0)
 
 | Paquete | Contenido |
 | --- | --- |
-| `cantabria-2023-corregida-resultados.zip` | Inventario en GeoPackage, visor, 15 gráficas, CSV, series horarias y procedencia. |
-| `cantabria-2023-corregida-entradas.zip` | Predicciones automáticas, inventario con revisión manual, anotaciones originales aplicadas, pesos y evaluación, ajustes LiDAR y anotaciones históricas. |
-| `cantabria-2023-corregida-cache-pvgis.zip` | 4.138 respuestas mensuales y horarias para reproducir los cálculos de la campaña. |
+| `cantabria-v0.3.0-resultados-2023.zip` | GeoPackage, visor, 16 gráficas, CSV, series horarias y procedencia. |
+| `cantabria-v0.3.0-entradas-2023.zip` | Predicciones, inventario revisado, anotaciones originales, evaluación y ajustes LiDAR. |
+| `cantabria-v0.3.0-cache-pvgis-2023.zip` | Respuestas mensuales y horarias de PVGIS y cuatro consultas para la figura de Piélagos. |
+| [U-Net ResNet34 (.pt)](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/download/v0.3.0/unet-resnet34-cantabria-2023-v0.3.0.pt) | Pesos utilizados en la inferencia regional de 2023. |
 
-El ajuste LiDAR del ZIP se vincula por SHA-256 al GeoPackage revisado. Para regenerar los cálculos de cubierta con ese GeoPackage, conserva también `data/geografia/catastro/edificios_cantabria.gpkg`. Para reproducir la inferencia desde cero se necesitan las ortofotos y el índice locales. [Comandos de la campaña revisada](guia.md#recalcular-cantabria-2023-con-revisión-manual)
+Las fichas identifican cada entrada por su huella digital. La cartografía `data/geografia/catastro/edificios_cantabria.gpkg` también se necesita para recalcular la geometría de cubierta. Para ejecutar la inferencia, prepara las ortofotos y el índice y pasa la ruta del modelo descargado con `--pesos`. [Comandos de la campaña revisada](guia.md#recalcular-cantabria-2023-con-revisión-manual)
+
+## Entrega v0.2.0
+
+Contiene el mismo inventario con la referencia uniforme de 200 Wp/m². Sus tablas, modelos y paquetes quedan disponibles para comparar ambas estimaciones. [Release v0.2.0](https://github.com/AbrahamGajano/deteccion-paneles-solares-cantabria/releases/tag/v0.2.0)
 
 ## Entrega original v0.1.0
 
@@ -33,20 +38,26 @@ Los ZIP de entradas, resultados, caché y modelos reproducen la estructura del r
 
 | Entrada | Procedencia y regeneración |
 | --- | --- |
-| `runs/indicadores/unet_actual/detecciones.gpkg` y `ejecucion.json` | Segmentación sobre las ortofotos de 2023. La ficha identifica los pesos, el índice, el contexto cartográfico y el código. La pasada original procesó 957.468 teselas en unas 16,4 horas. Para una nueva inferencia prepara ortofotos, índice y cartografía, y usa `modelos.indicadores_unet`. |
+| `runs/indicadores/unet_actual/detecciones.gpkg` y `ejecucion.json` | Predicción de v0.1.0, usada en los ejemplos de comparación. La pasada original procesó 957.468 teselas en unas 16,4 horas. |
+| `runs/indicadores/2023/kaggle-2026-12-12/detecciones.gpkg` | Predicción del modelo actual antes de incorporar las etiquetas manuales. |
+| `runs/indicadores/2023/kaggle-2026-12-12-corregido/detecciones.gpkg` | Huellas que sirven de entrada a los cálculos de v0.2.0 y v0.3.0. |
 | `data/geografia/municipios_cantabria.gpkg` | Límites municipales y cobertura territorial preparados con `geografia.municipios`. La release incluye la copia utilizada. |
 | `data/geografia/catastro/edificios_cantabria.gpkg` | Edificios CBT23/LULC23 y parcelas catastrales. Se prepara con `geografia.catastro`. El panel recalculado muestra estas capas si se dispone del GeoPackage y de las relaciones de la inferencia. |
-| `runs/campanias/lidar_regional_2023/ajustes.csv` y `ajustes.procedencia.json` | Planos estimados a partir de LiDAR PNOA de 2023. La ficha está ligada al SHA-256 del inventario de inferencia. Se regeneran con `campania --recalcular-lidar` o usando `--preparacion-lidar` con los recortes locales. |
+| `runs/campanias/2023/kaggle-2026-12-12-corregido/lidar/ajustes.csv` y `ajustes.procedencia.json` | Ajustes LiDAR utilizados en ambas estimaciones. Su ficha identifica el GeoPackage revisado. Los ajustes de v0.1.0 se conservan en `runs/campanias/lidar_regional_2023/`. |
 | `data/datasets/seguimiento/labelme/manifest.csv` y sus JSON | Georreferencia y anotaciones manuales de 2014, 2017 y 2020. Cada original se valida contra su SHA-256. Los PNG se conservan localmente para la inspección y las figuras de ortofotos. |
 | `data/datasets/seguimiento/seguimiento.sqlite` y `images/AAAA/` | Base del antiguo visor y PNG de trabajo extraídos de los servicios cartográficos. Sirven para generar colas de LabelMe. Se conservan localmente. |
 | `data/pool`, `data/datasets/unet` y `data/datasets/yolo` | Colección revisada y particiones de aprendizaje. Los módulos de etiquetado y sincronización materializan las divisiones desde el pool original. El CSV publicado enumera la división existente de cada PNG. |
 | `data/pnoa/` | Ortofotos fuente del IGN/CNIG y del Gobierno de Cantabria. Se usan al inferir, georreferenciar las reservas del dataset antiguo y regenerar el recorte de Comillas. |
-| `runs/cache_pvgis/` | Respuestas del JRC. El ZIP de caché incluye las referencias mensuales y horarias del inventario. El gráfico de Piélagos del análisis usa además cuatro consultas horarias que se conservan en la caché local. |
+| `runs/cache_pvgis/` | Respuestas del JRC. El ZIP de caché incluye las referencias del inventario y los ejemplos de Piélagos. |
 
 ## Qué hace falta para cada tarea
 
-- **Verificar la publicación original.** Usa el GeoPackage final y extrae los ZIP de entradas y resultados en el repositorio. [Comandos de verificación](../README.md#reproducir-la-publicación)
-- **Recalcular las salidas.** Añade la caché de PVGIS. La opción `--solo-tablas` de `generar_figuras.py` completa los CSV de densidad, inclinación, orientación y sensibilidad para la publicación recalculada. [Comandos de recálculo](../README.md#reproducir-la-publicación)
+- **Verificar las cifras y geometrías.** Extrae los ZIP de entradas y resultados en el repositorio. [Comandos de verificación](../README.md#reproducir-la-publicación)
+- **Recalcular las salidas.** Añade la caché PVGIS y la cartografía de edificios. La opción `--solo-tablas` de `generar_figuras.py` completa los CSV de densidad, inclinación, orientación y sensibilidad. [Comandos de recálculo](guia.md#recalcular-cantabria-2023-con-revisión-manual)
 - **Compilar los PDF.** Los LaTeX, las figuras y las cifras generadas que ya están en el repositorio bastan para compilar. Regenerar las figuras desde sus entradas también requiere los PNG históricos, la ortofoto del recorte de Comillas y la caché de Piélagos. [Compilación y figuras](guia.md#figuras-y-pdf)
 
-`python docs/preparar_release.py --salida outputs/publicacion` empaqueta el GeoPackage, las entradas, los resultados, la caché y los modelos desde una copia local que disponga de ellos. El ZIP de documentación de la entrega original fue un artefacto aparte. El archivo `particiones_unet_locales.csv` describe la copia del conjunto de datos disponible al empaquetar. Para asociar un entrenamiento nuevo a sus entradas, consulta las huellas de las particiones en su ficha.
+## Preparar los paquetes
+
+El comando `python docs/preparar_release.py --version v0.3.0 --campania runs/campanias/2023/v0.3.0` verifica las entradas que registra la campaña y empaqueta los resultados, las anotaciones, el modelo y la caché. Los archivos se guardan en `outputs/publicacion/v0.3.0/`.
+
+La opción `--version v0.1.0` prepara el formato de la entrega original. En esa versión, `particiones_unet_locales.csv` describe las particiones locales disponibles al empaquetar. La ficha de evaluación de cada modelo identifica la versión del test.

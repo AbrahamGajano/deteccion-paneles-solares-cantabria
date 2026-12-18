@@ -1,11 +1,11 @@
 # Documentación del proyecto
 
-La edición de diciembre de 2026 documenta el inventario regional de 2023, con la nueva U-Net y los recortes confirmados en LabelMe. Los vuelos de 2014, 2017 y 2020 recogen observaciones manuales de lugares seleccionados.
+La edición final de diciembre de 2026 documenta el inventario regional de 2023, la nueva U-Net, las correcciones manuales y la estimación de energía que incorpora las observaciones históricas. Los vuelos de 2014, 2017 y 2020 recogen paneles anotados en lugares seleccionados.
 
 | PDF | Qué contiene | Fuente |
 | --- | --- | --- |
 | [Análisis de resultados](analisis_resultados.pdf) | Ejemplos de revisión, superficie por municipio, geometría y energía por meses y horas. | [LaTeX](analisis_resultados.tex) |
-| [Memoria técnica](memoria_tecnica.pdf) | Test de modelos, fusión manual, criterios LiDAR, cálculo con PVGIS y verificación. | [LaTeX](memoria_tecnica.tex) |
+| [Memoria técnica](memoria_tecnica.pdf) | Cómo se organiza el software, evaluación de modelos, fusión manual, LiDAR, PVGIS y verificación. | [LaTeX](memoria_tecnica.tex) |
 | [Historial](historial_proyecto.pdf) | Decisiones que llevaron del primer detector a las etiquetas locales y al inventario regional. | [LaTeX](historial_proyecto.tex) |
 
 ## Consultar o reproducir los resultados

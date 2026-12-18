@@ -43,14 +43,14 @@ Magnitud en la zona procesada & Resultado \\
 \midrule
 Terreno procesado & \CoberturaRegional{} km\(^2\) \\
 Componentes del inventario & \Componentes \\
-Potencia nominal DC estimada a 200 Wp/m\(^2\) & \textbf{\PotenciaComun{} MWp} \\
+Potencia nominal DC estimada por época & \textbf{\PotenciaComun{} MWp} \\
 Energía simulada con meteorología de 2023 & \textbf{\EnergiaMeteo{} GWh} \\
 Energía anual con climatología 2005--2023 & \EnergiaClima{} GWh/año \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Un componente es una pieza de la máscara. Una instalación puede reunir varios componentes. Los MWp expresan la potencia nominal en corriente continua. La energía se simula con PVGIS manteniendo el parque visible fijo durante todo el periodo meteorológico.
+Un componente es una pieza de la máscara y una instalación puede reunir varios. Los MWp expresan la potencia nominal en corriente continua. La energía se simula con PVGIS manteniendo fijo el parque visible y tomando en cuenta la época de los paneles cuando se dispone de esa evidencia.
 
 \grafico[.93]{mapa_deteccion_regional_2023}{Superficie horizontal detectada en 2023, en hectáreas por municipio. Una hectárea equivale a 10\,000 m\(^2\). Elaborado con la ortofoto PNOA de 2023 y los límites municipales.}
 
@@ -106,7 +106,7 @@ Se obtuvo una orientación a partir del LiDAR para el \AzimutPct\,\% de la super
 \clearpage
 \section{Producción estimada mes a mes}
 
-Las dos series usan las mismas huellas de 2023, una densidad nominal de 200 Wp/m\(^2\) y pérdidas de sistema del 14\,\%. En las barras se aplica la meteorología de 2023. La línea indica lo que produciría ese mismo parque en un mes medio del periodo 2005--2023, según PVGIS SARAH3.
+Las dos series usan el mismo inventario de 2023, sus densidades por época y pérdidas de sistema del 14\,\%. Las barras muestran lo que produciría el parque con la meteorología de 2023. La línea muestra lo que produciría en un mes medio del periodo 2005--2023, según PVGIS SARAH3.
 
 \grafico{produccion_mensual_2023}{Energía mensual estimada en la zona procesada. Las etiquetas sobre las barras indican los GWh simulados con la meteorología de 2023.}
 
@@ -153,36 +153,37 @@ Al sur, pasar de \(10^\circ\) a \(30^\circ\) lleva la producción de enero de \E
 \clearpage
 \section{Cuánto dependen las cifras de los supuestos}
 
-La potencia por metro cuadrado se desconoce en buena parte del inventario. Sobre la misma área de módulos, aplicar 163 o 218 Wp/m\(^2\) llevaría la potencia nominal de \DensidadBajaPotencia{} a \DensidadAltaPotencia{} MWp. Si se fija la densidad de referencia y se ensayan pérdidas del 10\,\% y 20\,\%, la energía climatológica pasa de \PerdidaBajaEnergia{} a \PerdidaAltaEnergia{} GWh/año.
+La potencia por metro cuadrado se desconoce en buena parte del inventario. Sobre la misma área de módulos, aplicar 163 o 218 Wp/m\(^2\) a todo el parque llevaría la potencia nominal de \DensidadBajaPotencia{} a \DensidadAltaPotencia{} MWp. Si se mantiene la estimación por época y se ensayan pérdidas del 10\,\% y 20\,\%, la energía climatológica pasa de \PerdidaBajaEnergia{} a \PerdidaAltaEnergia{} GWh/año.
 
-\grafico{energia_anual_2023}{Producción simulada para las huellas de 2023 bajo cada supuesto tecnológico. La meteorología es la misma en las cuatro barras.}
+\grafico{energia_anual_2023}{Producción simulada para las mismas huellas y la meteorología de 2023. Cada barra representa un supuesto tecnológico.}
 
-Para los casos de persistencia se supone que los paneles visibles en vuelos anteriores siguieron instalados. El caso bajo usa tecnología de 2010 y una degradación del 0,9\,\% anual. El alto usa la tecnología más reciente compatible con cada observación y un 0,5\,\%. En renovación integral se asigna tecnología de 2023 a toda la superficie. La diferencia entre los \MeteoBaja{} GWh de persistencia baja y los \MeteoRenovacion{} GWh de renovación integral indica cuánto pesan esas hipótesis.
+Los escenarios de persistencia suponen que los paneles ya visibles siguieron instalados. El bajo aplica tecnología de 2010 y una degradación del 0,9\,\% anual. El alto usa la tecnología más reciente compatible con cada observación, 218 Wp/m\(^2\) en las zonas sin fecha y un 0,5\,\% de degradación en la parte conocida. Si todo el parque se hubiera renovado, se obtendría el extremo de renovación integral. La energía pasa de \MeteoBaja{} a \MeteoRenovacion{} GWh según esas hipótesis.
 
 Los escenarios conservan las mismas huellas y cambian los supuestos energéticos. Su amplitud describe la sensibilidad a esos supuestos. La superficie de partida puede verse afectada por falsas detecciones y omisiones, especialmente fuera de los recortes revisados.
 
-\ifdefined\RecortesRevisionActual
-\subsection*{Qué cambia si los paneles antiguos tienen menos Wp por m²}
+\ifdefined\DensidadMedia
+\subsection*{Cómo influye la antigüedad en la estimación principal}
 
-Cada porción de la huella de 2023 se puede asignar al primer vuelo en el que aparecen paneles en ese lugar. El \EvidenciaPreviaPct\,\% de la huella coincide con anotaciones positivas de vuelos anteriores. El ejemplo del 6\,\% aproxima esa proporción con un reparto por años ilustrativo. El del 30\,\% ensaya qué pasaría si hubiera más superficie antigua entre las huellas de fecha desconocida.
-
-Para este cálculo rápido se suponen 150 Wp/m\(^2\) para 2014 o antes, 165 para 2017, 190 para 2020 y 200 para el resto. Se ponderan por la superficie de módulos y se multiplican la potencia y la producción de referencia por la densidad media dividida entre 200.
+Cada porción se asigna a la primera ortofoto en la que se ven paneles en ese lugar. Se aplica una densidad de mercado acorde con esa época. Para la superficie sin fecha conocida se usan 200 Wp/m\(^2\).
 
 \begin{table}[H]
 \centering\small
-\caption{Repartos ilustrativos de superficie de módulos en el orden 2014 o antes, 2017, 2020 y resto. La energía usa la meteorología de 2023.}
-\begin{tabular}{@{}lrrrr@{}}
+\caption{Reparto de la superficie estimada de módulos según la primera evidencia.}
+\begin{tabular}{@{}lrr@{}}
 \toprule
-Supuesto & Reparto (\%) & Media (Wp/m\(^2\)) & MWp & GWh \\
+Primera evidencia & Superficie (\%) & Densidad (Wp/m\(^2\)) \\
 \midrule
-Referencia uniforme & --- & 200,0 & 53,34 & 55,55 \\
-Ejemplo con un 6\,\% antiguo & 1 / 2 / 3 / 94 & 198,5 & 52,94 & 55,13 \\
-Ejemplo con un 30\,\% antiguo & 5 / 10 / 15 / 70 & 192,5 & 51,34 & 53,46 \\
+2014 o antes & \CuotaCatorce & 163 \\
+2017 & \CuotaDiecisiete & 177 \\
+2020 & \CuotaVeinte & 200 \\
+Fecha desconocida & \CuotaDesconocida & 200 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-La diferencia frente a la referencia ronda el 0,75\,\% en el primer ejemplo y el 3,75\,\% en el segundo. El ejercicio mantiene la geometría y las pérdidas y varía solo la potencia nominal por superficie. Los escenarios de persistencia del gráfico anterior incluyen degradación.
+La densidad media ponderada es \textbf{\DensidadMedia{} Wp/m\(^2\)}. Frente a los \PotenciaUniforme{} MWp y \EnergiaUniforme{} GWh de la referencia uniforme, la estimación pasa a \PotenciaComun{} MWp y \EnergiaMeteo{} GWh. La potencia baja un \CambioPotencia\,\%. La edad del resto de los módulos sigue abierta. Los escenarios de persistencia incluyen la posible degradación de los paneles.
+
+Como ejercicio de sensibilidad, si se adoptan 150, 165 y 190 Wp/m\(^2\) para los tres grupos antiguos con su reparto observado, se obtendrían 52,94 MWp y unos 55,13 GWh. Con un reparto hipotético mucho más antiguo (5, 10 y 15\,\% por grupo), la potencia rondaría 51,34 MWp y la producción 53,46 GWh, escalada en la misma proporción.
 \fi
 
 \clearpage
@@ -238,7 +239,7 @@ Se consultaron las series de REE e IDAE para contextualizar Cantabria. En los da
 \subsection*{Dónde consultar las cifras}
 El visor compartible \path{docs/panel_indicadores.html} permite localizar huellas, comprobar coberturas y consultar perfiles. La guía de artefactos indica cómo consultar los paquetes. Los datos de esta edición se guardan en la carpeta
 
-\path{runs/campanias/2023/kaggle-2026-12-12-final/}.
+\path{runs/campanias/2023/v0.3.0/}.
 
 \begin{center}\small
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{.46\linewidth}>{\raggedright\arraybackslash}p{.49\linewidth}@{}}
